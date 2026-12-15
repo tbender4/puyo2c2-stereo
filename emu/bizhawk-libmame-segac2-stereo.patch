@@ -1,0 +1,169 @@
+--- a/src/mame/sega/segac2.cpp
++++ b/src/mame/sega/segac2.cpp
+@@ -81,6 +81,8 @@
+ #include "cpu/m68000/m68000.h"
+ #include "machine/nvram.h"
+ #include "315_5296.h"
++#include "sound/flt_rc.h"
++#include "sound/mixer.h"
+ #include "sound/sn76496.h"
+ #include "sound/upd7759.h"
+ #include "sound/ymopn.h"
+@@ -115,6 +117,12 @@
+ 		, m_upd_region(*this, "upd")
+ 		, m_upd7759(*this, "upd")
+ 		, m_ymsnd(*this, "ymsnd")
++		, m_ym_l(*this, "ym_l")
++		, m_ym_l_to_r(*this, "ym_l_to_r")
++		, m_ym_r(*this, "ym_r")
++		, m_out_l(*this, "out_l")
++		, m_out_r(*this, "out_r")
++		, m_audio_mod(*this, "AUDIO_MOD")
+ 		, m_palette(*this, "palette")
+ 		, m_io(*this, "io")
+ 		, m_prot_func(*this)
+@@ -125,6 +133,8 @@
+ 
+ 	void tfrceacjpb(machine_config &config);
+ 	void ribbit(machine_config &config);
++
++	DECLARE_INPUT_CHANGED_MEMBER(audio_mod_changed);
+ 
+ 	void init_noprot();
+ 	void init_columns();
+@@ -160,6 +170,14 @@
+ 	optional_memory_region m_upd_region;
+ 	optional_device<upd7759_device> m_upd7759;
+ 	required_device<ym3438_device> m_ymsnd;
++	required_device<filter_rc_device> m_ym_l;
++	required_device<filter_rc_device> m_ym_l_to_r;
++	required_device<filter_rc_device> m_ym_r;
++	required_device<filter_rc_device> m_out_l;
++	required_device<filter_rc_device> m_out_r;
++	optional_ioport m_audio_mod;
++	bool m_puyo2_stereo_patched = false;
++	void update_audio_mode(uint8_t mode);
+ 	required_device<palette_device> m_palette;
+ 	required_device<sega_315_5296_device> m_io;
+ 
+@@ -318,6 +336,58 @@
+ 	m_sp_palbase = 0;
+ 
+ 	recompute_palette_tables();
++	update_audio_mode(m_audio_mod.found() ? (m_audio_mod->read() & 0x03) : 0);
++}
++
++void segac2_state::update_audio_mode(uint8_t mode)
++{
++	const bool stereo = (mode == 1 || mode == 2);
++	const bool c2_filter = (mode == 1);
++	// Stage 1 (FM only): 47k || 1nF = 3.39 kHz C2 hardware FM LPF
++	const double fm_cap = c2_filter ? CAP_N(1) : 0.0;
++	m_ym_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, fm_cap);
++	m_ym_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, fm_cap);
++	m_ym_l_to_r->set_output_gain(0, stereo ? 0.0f : 1.0f);
++	m_ym_r->set_output_gain(0, stereo ? 1.0f : 0.0f);
++	// Stage 2 (combined L/R output): 10k || 1nF = 15.92 kHz C2 upper cutoff
++	const double out_cap = c2_filter ? CAP_N(1) : 0.0;
++	m_out_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, out_cap);
++	m_out_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, out_cap);
++
++	// Runtime stereo driver patch for stock Puyo Puyo 2 ROM (NOPs 0x047018 & 0x0470a4
++	// and updates 0x1f8/0x1fa EPROM checksums so MEMORY TEST still passes).
++	memory_region *const mainrom = memregion("maincpu");
++	if (mainrom && mainrom->bytes() >= 0x0470a8)
++	{
++		uint16_t *const rom = reinterpret_cast<uint16_t *>(mainrom->base());
++		if (stereo && !m_puyo2_stereo_patched
++			&& rom[0x047018 >> 1] == 0x0604 && rom[0x04701a >> 1] == 0x0020
++			&& rom[0x0470a4 >> 1] == 0x0000 && rom[0x0470a6 >> 1] == 0x00c0)
++		{
++			rom[0x047018 >> 1] = 0x4e71;
++			rom[0x04701a >> 1] = 0x4e71;
++			rom[0x0470a4 >> 1] = 0x4e71;
++			rom[0x0470a6 >> 1] = 0x4e71;
++			rom[0x0001f8 >> 1] = uint16_t(rom[0x0001f8 >> 1] + 0x969c);
++			rom[0x0001fa >> 1] = uint16_t(rom[0x0001fa >> 1] + 0xde02);
++			m_puyo2_stereo_patched = true;
++		}
++		else if (!stereo && m_puyo2_stereo_patched)
++		{
++			rom[0x047018 >> 1] = 0x0604;
++			rom[0x04701a >> 1] = 0x0020;
++			rom[0x0470a4 >> 1] = 0x0000;
++			rom[0x0470a6 >> 1] = 0x00c0;
++			rom[0x0001f8 >> 1] = uint16_t(rom[0x0001f8 >> 1] - 0x969c);
++			rom[0x0001fa >> 1] = uint16_t(rom[0x0001fa >> 1] - 0xde02);
++			m_puyo2_stereo_patched = false;
++		}
++	}
++}
++
++INPUT_CHANGED_MEMBER(segac2_state::audio_mod_changed)
++{
++	update_audio_mode(newval & 0x03);
+ }
+ 
+ 
+@@ -749,6 +819,12 @@
+ 	PORT_DIPUNUSED_DIPLOC( 0x20, IP_ACTIVE_LOW, "SW2:6" )
+ 	PORT_DIPUNUSED_DIPLOC( 0x40, IP_ACTIVE_LOW, "SW2:7" )
+ 	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "SW2:8" )
++
++	PORT_START("AUDIO_MOD")
++	PORT_DIPNAME( 0x03, 0x00, "Audio Output" ) PORT_CHANGED_MEMBER(DEVICE_SELF, segac2_state, audio_mod_changed, 0)
++	PORT_DIPSETTING(    0x00, "Mono (Stock MAME)" )
++	PORT_DIPSETTING(    0x01, "Stereo (C2 3.39/15.92 kHz)" )
++	PORT_DIPSETTING(    0x02, "Stereo (Unfiltered)" )
+ INPUT_PORTS_END
+ 
+ 
+@@ -1799,7 +1875,8 @@
+ 	m_vdp->lv4_irq().set(FUNC(segac2_state::vdp_lv4irqline_callback_c2));
+ 	m_vdp->set_alt_timing(1);
+ 	m_vdp->set_screen("screen");
+-	m_vdp->add_route(ALL_OUTPUTS, "mono", 0.50);
++	m_vdp->add_route(0, "mix_l", 0.50);
++	m_vdp->add_route(0, "mix_r", 0.50);
+ 	m_vdp->set_palette(m_palette);
+ 
+ 	TIMER(config, "scantimer").configure_scanline("gen_vdp", FUNC(sega315_5313_device::megadriv_scanline_timer_callback_alt_timing), "screen", 0, 1);
+@@ -1814,12 +1891,24 @@
+ 	PALETTE(config, m_palette).set_entries(2048*3);
+ 
+ 	/* sound hardware */
+-	SPEAKER(config, "mono").front_center();
++	SPEAKER(config, "lspeaker").front_left();
++	SPEAKER(config, "rspeaker").front_right();
++
++	FILTER_RC(config, m_out_l).set_lowpass(RES_K(10), 0).add_route(0, "lspeaker", 1.0);
++	FILTER_RC(config, m_out_r).set_lowpass(RES_K(10), 0).add_route(0, "rspeaker", 1.0);
++
++	MIXER(config, "mix_l").add_route(0, "out_l", 1.0);
++	MIXER(config, "mix_r").add_route(0, "out_r", 1.0);
++
++	FILTER_RC(config, m_ym_l).set_lowpass(RES_K(47), 0).add_route(0, "mix_l", 0.50);
++	FILTER_RC(config, m_ym_l_to_r).set_lowpass(RES_K(47), 0).add_route(0, "mix_r", 0.50);
++	FILTER_RC(config, m_ym_r).set_lowpass(RES_K(47), 0).add_route(0, "mix_r", 0.50);
+ 
+ 	YM3438(config, m_ymsnd, XL2_CLOCK/7);
+ 	m_ymsnd->irq_handler().set(FUNC(segac2_state::segac2_irq2_interrupt));
+-	m_ymsnd->add_route(0, "mono", 0.50);
+-	/* right channel not connected */
++	m_ymsnd->add_route(0, "ym_l", 1.0);
++	m_ymsnd->add_route(0, "ym_l_to_r", 1.0);
++	m_ymsnd->add_route(1, "ym_r", 1.0);
+ }
+ 
+ void segac2_state::segac2(machine_config &config)
+@@ -1831,7 +1920,9 @@
+ 	subdevice<sega_315_5296_device>("io")->out_cnt1_callback().set(m_upd7759, FUNC(upd7759_device::reset_w));
+ 
+ 	/* sound hardware */
+-	UPD7759(config, m_upd7759, XL1_CLOCK).add_route(ALL_OUTPUTS, "mono", 0.50);
++	UPD7759(config, m_upd7759, XL1_CLOCK);
++	m_upd7759->add_route(0, "mix_l", 0.50);
++	m_upd7759->add_route(0, "mix_r", 0.50);
+ }
+ 
+ void segac2_state::tfrceacjpb(machine_config& config)

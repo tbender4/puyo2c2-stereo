@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puyo Puyo 2 (Sega System C2) - Stereo Audio Samples</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.45 system-ui, sans-serif; max-width: 1180px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 1.35rem; margin: 0 0 6px; }
+  p { margin: 0 0 16px; opacity: 0.85; }
+  .wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 780px; }
+  th, td { border-bottom: 1px solid #8884; padding: 8px 6px; text-align: left; vertical-align: middle; }
+  th { position: sticky; top: 0; background: Canvas; font-size: 0.85rem; }
+  td.name { white-space: nowrap; font-weight: 600; font-size: 0.85rem; }
+  .sub { display: block; font-weight: 400; font-size: 0.75rem; opacity: 0.68; margin-top: 2px; }
+  .tag { display: inline-block; font-weight: 600; font-size: 0.7rem; padding: 1px 6px; margin-left: 6px; border: 1px solid #8886; border-radius: 999px; opacity: 0.8; vertical-align: middle; }
+  td.na { opacity: 0.45; font-size: 0.85rem; text-align: center; }
+  tr.sec td { padding-top: 16px; font-weight: 700; font-size: 0.9rem; border-bottom: 2px solid #8886; }
+  audio { width: 215px; height: 32px; display: block; }
+</style>
+</head>
+<body>
+<h1>Puyo Puyo 2 (Sega System C2) Stereo Audio Comparison</h1>
+<p>Lossless 16-bit 44.1 kHz FLAC samples from in-game Sound Test, loudness-matched for A/B listening.</p>
+<div class="wrap">
+<table>
+  <thead>
+    <tr>
+      <th>Signal</th>
+      <th>C2 Mono (Stock MAME)</th>
+      <th>C2 Stereo (3.39/15.92 kHz)</th>
+      <th>C2 Stereo (Unfiltered)</th>
+      <th>Mega Drive (v1.1 JP)</th>
+    </tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+</div>
+<p class="sub" style="margin-top: 16px;">Audio clips are short excerpts from Puyo Puyo 2 (originally Compile; Puyo Puyo IP owned by SEGA), provided strictly for non-commercial technical comparison and preservation research, and are not covered by this repository's BSD-3-Clause License.</p>
+<script>
+const SYS = ["c2_mono", "c2_stereo", "c2_unfiltered", "md_stereo"];
+const GROUPS = [
+  ["FM BGM (30.0s clips, Stereo)", true, [
+    ["bgm_05", "BGM 0x05", "", "Stereo FM spread and 3.39 kHz warmth"],
+    ["bgm_06", "BGM 0x06", "", "Alternating L/R panning"],
+    ["bgm_08", "BGM 0x08", "", "FM channel separation and bass parity"],
+    ["bgm_0a", "BGM 0x0a", "", ""],
+    ["bgm_0b", "BGM 0x0b", "", "Treble rolloff vs. unfiltered aliasing"],
+    ["bgm_0f", "BGM 0x0f", "", ""],
+  ]],
+  ["SFX", true, [
+    ["psg_2c",   "SFX 0x2c", "Centered", "Center balance (L == R parity)"],
+    ["psg_32",   "SFX 0x32", "Centered", "Looping centered SFX"],
+    ["sfx_39_r", "SFX 0x39", "Hard-R",   "Right-only isolation"],
+    ["sfx_3d_s", "SFX 0x3d", "Stereo",   "Multi-channel FM stereo movement"],
+    ["sfx_40_l", "SFX 0x40", "Hard-L",   "Left-only isolation"],
+    ["sfx_4c_s", "SFX 0x4c", "Stereo",   ""],
+  ]],
+  ["C2 uPD7759 Voices (C2 only)", false, [
+    ["voice_00", "VOICE 000", "Centered", "Bypasses 3.39 kHz FM filter"],
+    ["voice_01", "VOICE 001", "Centered", "Speech clarity up to 15.92 kHz"],
+    ["voice_02", "VOICE 002", "", ""],
+    ["voice_05", "VOICE 005", "", ""],
+    ["voice_10", "VOICE 010", "", ""],
+  ]],
+];
+
+const tb = document.getElementById("rows");
+for (const [heading, hasMd, items] of GROUPS) {
+  const hr = tb.insertRow();
+  hr.className = "sec";
+  const hc = hr.insertCell();
+  hc.colSpan = 5;
+  hc.textContent = heading;
+  for (const [key, label, tag, note] of items) {
+    const tr = tb.insertRow();
+    const nc = tr.insertCell();
+    nc.className = "name";
+    nc.append(label);
+    if (tag) {
+      const tg = document.createElement("span");
+      tg.className = "tag";
+      tg.textContent = tag;
+      nc.appendChild(tg);
+    }
+    if (note) {
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = note;
+      nc.appendChild(sub);
+    }
+    for (const s of SYS) {
+      const td = tr.insertCell();
+      if (s === "md_stereo" && !hasMd) { td.className = "na"; td.textContent = "N/A"; continue; }
+      const a = document.createElement("audio");
+      a.controls = true;
+      a.preload = "none";
+      a.src = `${key}_${s}.flac`;
+      td.appendChild(a);
+    }
+  }
+}
+
+document.addEventListener("play", (e) => {
+  for (const a of document.querySelectorAll("audio")) {
+    if (a !== e.target && !a.paused) a.pause();
+  }
+}, true);
+</script>
+</body>
+</html>
