@@ -5,15 +5,19 @@ import os
 import struct
 import tempfile
 import zipfile
+from unittest import TestCase
+from unittest.mock import patch
 
 import patch_stereo as ps
 
 
-def make_synthetic_zip(path):
+def make_synthetic_zip(path, corrupt=False):
     prog = bytearray(ps.PROG_HALF_SIZE * 2)
     for at, orig, _, _ in ps.STEREO_PATCHES:
         prog[at:at + len(orig)] = orig
     ps.update_checksums(prog)
+    if corrupt:
+        prog[-1] ^= 1
     even, odd = ps.split(prog)
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('epr-17241.ic32', even)
@@ -21,58 +25,64 @@ def make_synthetic_zip(path):
         z.writestr('epr-17239.ic4', b'SAMPLE_DATA')
 
 
-def test_synthetic():
-    assert os.path.basename(ps.default_out_path('puyopuy2.zip')) == 'puyopuy2s.zip'
-    assert os.path.basename(ps.default_out_path('custom.zip')) == 'custom-stereo.zip'
-    with tempfile.TemporaryDirectory(prefix='puyo2c2_stereo_') as tmp:
-        src = os.path.join(tmp, 'puyopuy2.zip')
-        out = os.path.join(tmp, 'puyopuy2-stereo.zip')
-        make_synthetic_zip(src)
+class PatcherTests(TestCase):
+    def test_synthetic(self):
+        assert os.path.basename(ps.default_out_path('puyopuy2.zip')) == 'puyopuy2s.zip'
+        assert os.path.basename(ps.default_out_path('custom.zip')) == 'custom-stereo.zip'
+        with tempfile.TemporaryDirectory(prefix='puyo2c2_stereo_') as tmp:
+            src = os.path.join(tmp, 'puyopuy2.zip')
+            out = os.path.join(tmp, 'puyopuy2-stereo.zip')
+            make_synthetic_zip(src)
 
-        info = ps.patch_zip(src, out)
-        with zipfile.ZipFile(out, 'r') as z:
-            even = z.read('epr-17241.ic32')
-            odd = z.read('epr-17240.ic31')
-            snd = z.read('epr-17239.ic4')
-        assert snd == b'SAMPLE_DATA', 'sound ROM was modified'
+            info = ps.patch_zip(src, out)
+            with zipfile.ZipFile(out, 'r') as z:
+                even = z.read('epr-17241.ic32')
+                odd = z.read('epr-17240.ic31')
+                snd = z.read('epr-17239.ic4')
+            assert snd == b'SAMPLE_DATA', 'sound ROM was modified'
 
-        prog = ps.interleave(even, odd)
-        for at, _, repl, _ in ps.STEREO_PATCHES:
-            assert bytes(prog[at:at + len(repl)]) == repl, f'missing patch at {at:#x}'
+            prog = ps.interleave(even, odd)
+            for at, _, repl, _ in ps.STEREO_PATCHES:
+                assert bytes(prog[at:at + len(repl)]) == repl, f'missing patch at {at:#x}'
 
-        stored = struct.unpack_from('>HH', prog, ps.CHECKSUM_AT)
-        assert stored == ps.compute_checksums(prog) == info['new_sums']
+            stored = struct.unpack_from('>HH', prog, ps.CHECKSUM_AT)
+            assert stored == ps.compute_checksums(prog) == info['new_sums']
 
-        # Refuses to double-patch
-        try:
-            ps.patch_zip(out, os.path.join(tmp, 'double.zip'))
-            raise AssertionError('double-patch should have failed')
-        except ValueError as e:
-            assert 'already stereo-patched' in str(e)
+            assert tuple((n - o) & 0xffff for o, n in zip(info['old_sums'], stored)) == (0x969c, 0xde02)
 
-        # Refuses to overwrite source in-place (including case-variant path on Windows)
-        try:
-            ps.patch_zip(src, os.path.join(tmp, 'PUYOPUY2.ZIP') if os.name == 'nt' else src)
-            raise AssertionError('in-place overwrite should have failed')
-        except ValueError as e:
-            assert 'must differ' in str(e)
+            # A failed write must leave the previous output intact.
+            with patch.object(zipfile.ZipFile, 'writestr', side_effect=OSError('disk full')):
+                with self.assertRaisesRegex(OSError, 'disk full'):
+                    ps.patch_zip(src, out)
+            with zipfile.ZipFile(out) as z:
+                assert z.read(info['even_name']) == even and z.read(info['odd_name']) == odd
 
-        # Refuses non-Puyo2 bytes
-        bad = os.path.join(tmp, 'bad.zip')
-        with zipfile.ZipFile(bad, 'w') as z:
-            z.writestr('epr-17241.ic32', b'\x00' * ps.PROG_HALF_SIZE)
-            z.writestr('epr-17240.ic31', b'\x00' * ps.PROG_HALF_SIZE)
-        try:
-            ps.patch_zip(bad, os.path.join(tmp, 'bad-out.zip'))
-            raise AssertionError('wrong bytes should have failed')
-        except ValueError as e:
-            assert 'unexpected bytes' in str(e)
+            with self.assertRaisesRegex(ValueError, 'already stereo-patched'):
+                ps.patch_zip(out, os.path.join(tmp, 'double.zip'))
+            with self.assertRaisesRegex(ValueError, 'must differ'):
+                ps.patch_zip(src, os.path.join(tmp, 'PUYOPUY2.ZIP') if os.name == 'nt' else src)
+
+            bad = os.path.join(tmp, 'bad.zip')
+            make_synthetic_zip(bad, corrupt=True)
+            with self.assertRaisesRegex(ValueError, 'input EPROM checksums'):
+                ps.patch_zip(bad, out)
+            with zipfile.ZipFile(bad, 'a') as z:
+                z.writestr('EPR-17241.IC32', b'shadow')
+            with self.assertRaisesRegex(ValueError, 'duplicate zip entry'):
+                ps.patch_zip(bad, out)
+
+            with zipfile.ZipFile(bad, 'w') as z:
+                z.writestr('epr-17241.ic32', bytes(ps.PROG_HALF_SIZE))
+                z.writestr('epr-17240.ic31', bytes(ps.PROG_HALF_SIZE))
+            with self.assertRaisesRegex(ValueError, 'unexpected bytes'):
+                ps.patch_zip(bad, out)
 
 
-def test_real_rom(rom_zip):
+def check_real_rom(rom_zip):
     with tempfile.TemporaryDirectory(prefix='puyo2c2_stereo_real_') as tmp:
         out = os.path.join(tmp, 'puyopuy2-stereo.zip')
         info = ps.patch_zip(rom_zip, out)
+        assert (info['even_crc'], info['odd_crc']) == (0x6e21458c, 0x9ab89364)
         assert info['old_sums'] == (0x240c, 0xeb1f), f'unexpected stock checksums: {info["old_sums"]}'
         assert info['new_sums'] == (0xbaa8, 0xc921), f'unexpected stereo checksums: {info["new_sums"]}'
         with zipfile.ZipFile(out, 'r') as z:
@@ -86,11 +96,13 @@ def main():
     p.add_argument('--rom', help='Optional path to stock puyopuy2.zip for real-ROM verification')
     args = p.parse_args()
 
-    test_synthetic()
+    PatcherTests().test_synthetic()
     print('synthetic checks PASS')
     if args.rom:
-        test_real_rom(args.rom)
+        check_real_rom(args.rom)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Checks require assertions. Run Python without -O or PYTHONOPTIMIZE.")
     main()

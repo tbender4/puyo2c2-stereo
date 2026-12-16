@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ImageName = "puyo2c2-wbx-builder:24.04"
-$VolumeName = "puyo2c2-wbx-cache"
+$VolumeName = "puyo2c2-wbx-cache-2.11.1"
 
 Write-Host "=== Ensuring Docker builder image ($ImageName) ==="
 docker build -t $ImageName -f (Join-Path $PSScriptRoot "Dockerfile.wbx") $PSScriptRoot

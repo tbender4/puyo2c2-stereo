@@ -24,7 +24,7 @@ Mega Amp - ASIC YM3438 Version (System C-2)" v1.0 schematic by **Ace & Villahed9
 
 ### 1.1 Identical Sound Bank & Exact Driver Diffs (C2 vs. Mega Drive v1.1 JP)
 - Both load Compile's 68000 sound driver at `0x046000` (init `0x046000`, tick `0x046004`) and sound bank at `0x048000`–`0x07FFFF` (**0 byte differences** across `0x38000` bytes).
-- Pointer table (`0x049284`, 135 entries): **25 entries** hard-pan Left (`0x80`) or Right (`0x40`) in headers (23 L, 24 R, 214 C `0xC0`), including BGM #1–12, #14, #15 and SFX #57, #61, #62, #64, #76, #78, #79, #109–112; bytecode command `0x9F` (`0x0464e2` to `0x0466fa`) also pans dynamically mid-song.
+- Pointer table (`0x049284`, 134 big-endian word offsets followed by `0xFFFF`): **25 entries** hard-pan Left (`0x80`) or Right (`0x40`) in headers (23 L, 24 R, 214 C `0xC0`), including BGM #1-12, #14, #15 and SFX #57, #61, #62, #64, #76, #78, #79, #109-112; bytecode command `0x9F` (`0x0464e2` to `0x0466fa`) also pans dynamically mid-song.
 - Auditing every `$f(a0)` / `$B4+ch` access reveals **only two mono-downmix instructions** in the C2 driver:
   1. **`0x0470a4` (`ori.b #$c0, d0`):** Forces L+R (`$C0`) before writing `$B4+ch` (MD `0x0470f2` writes `$f(a0)` directly).
   2. **`0x047018` (`addi.b #$20, d4`):** Shifts originally L/R channels (`$f(a0) & $C0 != $C0`) from TL Table 0 (`0x047594`) to Table 1 (`0x0475b4`, `+2` to `+6` TL = `+1.5` to `+4.5 dB` extra attenuation so mono summing doesn't clip; MD `0x047062` uses a single table at `0x047670`).
@@ -65,8 +65,9 @@ Mega Amp - ASIC YM3438 Version (System C-2)" v1.0 schematic by **Ace & Villahed9
 
 Do **not** repurpose JAMMA speaker pins (BTL short risk on mono harnesses). Instead, we maintain two compact, zero-trace-cut Hybrid SMD+THT daughterboard variants (SOIC op-amp + 0805 passives + THT connectors and radial audio electrolytics) sharing the same `+12V` power entry, 6-pin JST-XH harness (`J2`), and dual RCA output (`J1`). Turn `VR1`/`RV1` to minimum while using RCA out.
 
-- **Variant 1 (Switchable Filtered / Unfiltered, 2-stage, `OPA4172IDR` SOIC-14, ~45 x 35 mm):** Includes `SW1` (DPDT) to toggle Stage 1's `3.39 kHz` FM LPF in/out, with a `15.4 kHz` Stage 2 upper cutoff (`220 pF`, matching C2's `IC9` Stage 2; use `100 pF` = `33.9 kHz` if you want `SW1` Open to match BizHawk's full-band Unfiltered mode).
+- **Variant 1 (Switchable Filtered / Unfiltered, 2-stage, `OPA4172IDR` SOIC-14, ~45 x 35 mm):** Includes `SW1` (DPDT) to toggle Stage 1's FM LPF (`3.34 kHz` closed with `1 nF || 15 pF`; `226 kHz` open), with a `15.4 kHz` Stage 2 upper cutoff (`220 pF`, matching C2's `IC9` Stage 2; use `100 pF` = `33.9 kHz` if you want `SW1` Open to match BizHawk's full-band Unfiltered mode).
 - **Variant 2 (Simple Unfiltered, 1-stage, `OPA2172IDR` SOIC-8, ~38 x 32 mm):** Single summing stage with `100 pF` C0G (`33.9 kHz`, `-0.5 dB` at `12 kHz`, `-1.3 dB` at `20 kHz`, `-19.6 dB` at the `319.6 kHz` YM3438 carrier). Saves 9 parts (`SW1`, 4 resistors, 4 caps) and shrinks the IC to SOIC-8.
+- **Polarity & shared-tap loading note:** Variant 1 inverts FM twice and PSG/`uPD7759` once; Variant 2 inverts all three once (verify tap polarity on the bench). Each shared mono source (`PSG`/`uPD`) sees two `100 kΩ` inputs in parallel (`~50 kΩ` on top of the stock load).
 
 ### 3.1 Signal Taps & `J2` Harness Pinout (Complete [`bench-checklist.md`](./bench-checklist.md) First)
 
@@ -80,7 +81,7 @@ Assign `J2` (`B6B-XH-A`) in this order so `GND` shields `+12V` switching hash fr
 
 ### 3.2 Shared Power Entry, `Vref`, and Output Stage (Both Variants)
 
-`OPA4172IDR` / `OPA2172IDR` (`4.5-36V` single supply, true rail-to-rail output, inputs valid down to `GND - 0.1V`, guaranteed no phase reversal) handle the `0 -> +5.5V` `Vref` power-on ramp cleanly without turn-on thump. Adding `R0 = 100 Ω` between `D1` and `C7` (`47 µF`) gives `-11.3 dB` extra `120 Hz` hum rejection and absorbs JAMMA `+12V` / coin-coil spikes (`0.70V` drop at `7 mA` -> `+11.0V` rail, `+5.50V` `Vref`).
+`OPA4172IDR` (SOIC-14: `V+` Pin 4, `V-` Pin 11) and `OPA2172IDR` (SOIC-8: `V+` Pin 8, `V-` Pin 4) (`4.5-36V` single supply, true rail-to-rail output, inputs valid down to `GND - 0.1V`, guaranteed no phase reversal) handle the `0 -> +5.5V` `Vref` power-on ramp cleanly without turn-on thump. Adding `R0 = 100 Ω` between `D1` and `C7` (`47 µF`) gives `-11.3 dB` extra `120 Hz` hum rejection and absorbs JAMMA `+12V` / coin-coil spikes (`0.70V` drop at `7 mA` -> `+11.0V` rail, `+5.50V` `Vref`).
 
 ```text
 +12V --[D1: B140-13-F]--[R0: 100 ohm]--+-- +12V_FLT (to U1 V+, ~+11.0V)
@@ -95,14 +96,14 @@ Assign `J2` (`B6B-XH-A`) in this order so `GND` shields `+12V` switching hash fr
 **Output Stage (L & R, both variants):** Place `330 Ω` **before** `47 µF` so the `10 MHz` CMOS op-amp output pin is isolated from cap/cable/probe capacitance:
 ```text
 U1 OUT --[330 ohm]--[+ 47 uF -]--+-- RCA (+)
-                                 +--[100 kOhm]-- GND  (f_hp = 0.33 Hz into 10 kOhm load)
+                                 +--[100 kOhm]-- GND  (f_hp ~ 0.36 Hz into 10 kOhm load)
 ```
 
 ### 3.3 Variant 1 Schematic: Switchable Filtered / Unfiltered (`OPA4172IDR` SOIC-14)
 
 Wire `SW1` on the `-` summing side of `Cf1` (with `Cf1` anchored on the low-impedance op-amp output) so opening `SW1` leaves minimal stray capacitance on the `-` pin; permanent `Cc = 15 pF` C0G (`>220 kHz`) guarantees stability when `SW1` is open.
 
-**Stage 1 - FM L & R Active Filter (`|Av1| = 0.47`; `SW1` Closed = `3.39 kHz`, Open = Unfiltered):**
+**Stage 1 - FM L & R Active Filter (`|Av1| = 0.47`; `SW1` Closed = `3.34 kHz`, Open = `226 kHz`):**
 ```text
                                             +--[Rf1 = 47 kOhm]-----+
                                             +--[Cc = 15 pF C0G]----+  (>220 kHz stability comp.)
@@ -182,7 +183,7 @@ uPD  (Pin 6) -[C6: 10uF NP]-[Rupd_R]--+
 
 ### 4.1 Safety Rules
 - **BTL (`IC8` `TDA1518`):** JAMMA Pin 10 (`SPK+`) and Pin L (`SPK-`) are both actively driven out-of-phase. **Never tie `SPK-` to GND or clip an oscilloscope ground lead to `SPK-`.**
-- **Oscilloscope:** Always clip probe ground to **JAMMA GND** (Pins 1/2/27/28). Use **10x probes** on `IC6`/`IC9`. To view BTL speaker audio, use **CH1 (`SPK+`) − CH2 (`SPK-`)** math with both grounds on JAMMA GND.
+- **Oscilloscope:** Always clip probe ground to **JAMMA GND** (Pins 1/2/27/28) after confirming with power off that logic ground can safely share earth with a grounded bench scope clip (keep protective earth intact). Use **10x probes** on `IC6`/`IC9`. To view BTL speaker audio, use **CH1 (`SPK+`) - CH2 (`SPK-`)** math with both grounds on JAMMA GND.
 - **Supergun recording:** Use the supergun's **attenuated/isolated line-level RCA out** (not raw BTL). Set `VR1`/`RV1` (~25–40%, verify no clipping on `SOUND 004`, peaks `-12` to `-6 dBFS`) and **do not touch `VR1` or interface gain** across FM, PSG, and `uPD7759` takes.
 
 ### 4.2 Power-OFF PCB Verification (Multimeter Continuity / Ω, PCB Unplugged)
@@ -205,12 +206,12 @@ uPD  (Pin 6) -[C6: 10uF NP]-[Rupd_R]--+
 | Chip | Menu ID | Behavior |
 | :--- | :--- | :--- |
 | **`YM3438` (FM)** | **`SOUND 004`** | Full-length looping 6-ch stereo FM BGM (`SOUND 000`–`002` are short jingles). **Btn 2** silences. |
-| **`315-5313` (PSG)** | **`SOUND 049`** | Loud 3-ch pure PSG SFX. Tap **Start / Btn 1** to trigger. |
+| **`315-5313` (PSG)** | **`SOUND 020`** | Isolated pure PSG SFX (raw `0x27`; note `SOUND 049` raw `0x46` is FM, and `025`/`031` mix FM+PSG). Tap **Start / Btn 1**, clear with **Btn 2**. |
 | **`uPD7759` (ADPCM)** | **`VOICE 000`** | Isolated ADPCM speech sample. Tap **Start / Btn 1** to trigger. |
 
 4. **Map `IC6` `MOL` and `IC9` outputs** (scope AC-coupled, 10x, `500 mV/div`, `2 ms/div`) while triggering each ID above:
 
-| Pin | `SOUND 004` (FM) | `SOUND 049` (PSG) | `VOICE 000` (uPD) | Role & `Vpp` |
+| Pin | `SOUND 004` (FM) | `SOUND 020` (PSG) | `VOICE 000` (uPD) | Role & `Vpp` |
 | :---: | :---: | :---: | :---: | :--- |
 | **`IC6` Pin 21 (`MOL`)** | Y / N | - | - | Raw FM (`___ Vpp`) |
 | **`IC9` Pin 1** | Y / N | Y / N | Y / N | `________` (`___ Vpp`) |
@@ -225,17 +226,17 @@ uPD  (Pin 6) -[C6: 10uF NP]-[Rupd_R]--+
 2. Play **`SOUND 004`** (loops continuously); open scope **FFT** (Hanning, `0–25 kHz`, 16–32 averages).
 3. Reference `CH2 − CH1` at **500 Hz – 1 kHz** (`0 dB`), then locate the **`-3.0 dB`** point:
    - Passband ratio (`1 kHz`): `____ dB` | FM `-3 dB` cutoff `f_c`: `____ kHz` *(expect ~3.39 kHz)* | `10 kHz` attenuation vs. `1 kHz`: `____ dB` *(expect `~-9.5 dB` 1st-order / `~-10.9 dB` 2nd-order)*.
-4. *(Optional)* Repeat on PSG/`uPD7759` node vs. `VR1` wiper (`SOUND 049` / `VOICE 000`) to confirm upper cutoff (`~15.9 kHz`).
+4. *(Optional)* Repeat on PSG/`uPD7759` node vs. `VR1` wiper (`SOUND 020` / `VOICE 000`) to confirm upper cutoff (`~15.9 kHz`).
 
 ### 4.5 Supergun WAV Recording - FM / PSG / `uPD7759` Balance Calibration
-1. Record **one continuous 16/24-bit WAV** (`44.1` or `48 kHz`, AGC/EQ off, fixed `VR1` & interface gain) on **stock mono `puyopuy2` EPROMs**:
-   - `0:00–0:05` Silence | `0:05–0:15` **`SOUND 004`** (then **Btn 2** Clear, 2s pause) | `0:17–0:25` **`SOUND 049`** ×5 taps (~1.5s apart, 2s pause) | `0:27–0:35` **`VOICE 000`** ×5 taps.
+1. Record **one continuous raw 16/24-bit WAV** (`44.1` or `48 kHz`, AGC/EQ off, fixed `VR1` & interface gain) on **stock mono `puyopuy2` EPROMs** (do **not** calibrate from loudness-matched WAVs or demo FLACs):
+   - `0:00-0:05` Silence | `0:05-0:15` **`SOUND 004`** (then **Btn 2** Clear, 2s pause) | `0:17-0:25` **`SOUND 020`** x3-5 plays (clear between plays) | `0:27-0:35` **`VOICE 000`** x3-5 plays.
 2. Measure active RMS (`dBFS`) of each segment (`L_FM`, `L_PSG`, `L_UPD`) and compute real-board reference ratios:
-   - `Ref_PSG_vs_FM = L_PSG − L_FM`, `Ref_UPD_vs_FM = L_UPD − L_FM`.
-3. **Daughterboard resistor trim (`Rpsg`, `Rupd`):** Keep **stock mono EPROMs** installed (avoids stereo panning / Table 1 loudness offset) and set `SW1` to **Filtered**, record the same 35s sequence from one RCA channel (`Mod_ratio`), let `Delta_dB = Mod_ratio − Ref_ratio`, and if `|Delta_dB| > 1.0 dB` adjust both L & R resistors:
+   - `Ref_PSG_vs_FM = L_PSG - L_FM`, `Ref_UPD_vs_FM = L_UPD - L_FM`.
+3. **Daughterboard resistor trim (`Rpsg`, `Rupd`):** Keep **stock mono EPROMs** installed (avoids stereo panning / Table 1 loudness offset) and set `SW1` to **Filtered**, record the same sequence from one RCA channel (`Mod_ratio`), let `Delta_dB = Mod_ratio - Ref_ratio`, and if `|Delta_dB| > 1.0 dB` adjust both L & R resistors:
    `R_new = R_old * 10^(+Delta_dB / 20)`
-4. **BizHawk / MAME gain calibration:** Compare `Ref_ratio` against BizHawk `puyopuy2` WAV (`Mame_ratio`) and update `m_vdp`/`m_upd7759` `add_route` gains in [`emu/bizhawk-libmame-segac2-stereo.patch`](../emu/bizhawk-libmame-segac2-stereo.patch):
-   `gain_new = 0.50 * 10^((Ref_ratio − Mame_ratio) / 20)`
+4. **BizHawk / MAME gain calibration:** Compare `Ref_ratio` against raw BizHawk **Mono Filtered** captures of the same selections (`SOUND 020` is not in the demo suite; capture it separately in Sound Test) and update `m_vdp`/`m_upd7759` `add_route` gains in [`emu/bizhawk-libmame-segac2-stereo.patch`](../emu/bizhawk-libmame-segac2-stereo.patch):
+   `gain_new = 0.50 * 10^((Ref_ratio - Mame_ratio) / 20)`
 
-### 4.6 Post-Mod EPROM Check
-Install stereo EPROMs (`epr-17240.ic31` + `epr-17241.ic32`) and confirm **`TEST SYSTEM / MEMORY TEST`**: `IC31: GOOD`, `IC32: GOOD`.
+### 4.6 Prototype Bring-Up & Post-Mod EPROM Check
+Test the assembled daughterboard standalone on a current-limited `+12V` supply into a dummy line load first (verify `+11.0V` rail, `+5.5V` `Vref`, `0V` DC at RCA, no oscillation or switching pop) before attaching it to the C2 PCB. Then install stereo EPROMs (`epr-17240.ic31` + `epr-17241.ic32`), confirm **`TEST SYSTEM / MEMORY TEST`** (`IC31: GOOD`, `IC32: GOOD`), and verify `SOUND 038` (Right), `SOUND 043` (Left), and centered `VOICE 000` on RCA.

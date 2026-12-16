@@ -2,7 +2,7 @@
 
 Full reference: `docs/c2-stereo-sound.md` (Parts 3-4). Covers everything needed for **both** Variant 1 (Switchable Filtered/Unfiltered) and Variant 2 (Simple Unfiltered) in one bench session.
 
-> **SAFETY:** Never clip an oscilloscope or meter ground lead to JAMMA `SPK-` (Pin L); `IC8` (`TDA1518`) is a BTL speaker amp. Always clip ground to **JAMMA GND** (Pins 1, 2, 27, or 28).
+> **SAFETY:** Never clip an oscilloscope or meter ground lead to JAMMA `SPK-` (Pin L); `IC8` (`TDA1518`) is a BTL speaker amp. Always clip ground to **JAMMA GND** (Pins 1, 2, 27, or 28) after confirming with power off that logic ground can safely share earth with your scope clip (keep protective earth intact).
 
 ---
 
@@ -36,10 +36,10 @@ Full reference: `docs/c2-stereo-sound.md` (Parts 3-4). Covers everything needed 
 
 Enter **`TEST SYSTEM -> OUTPUT TEST -> SOUND TEST`** (stock mono `puyopuy2` EPROMs):
 - **FM (`YM3438`):** `SOUND 004` *(loops; Btn 2 silences; stock mono sends centered `$C0` to both `MOL` and `MOR`)*
-- **PSG (`315-5313`):** `SOUND 049` *(tap Start / Btn 1)*
+- **PSG (`315-5313`):** `SOUND 020` *(raw `0x27`, pure PSG; tap Start / Btn 1, clear with Btn 2)*
 - **ADPCM (`uPD7759`):** `VOICE 000` *(tap Start / Btn 1)*
 
-| Node | `SOUND 004` (FM) | `SOUND 049` (PSG) | `VOICE 000` (uPD) | Peak-to-Peak (`Vpp`) |
+| Node | `SOUND 004` (FM) | `SOUND 020` (PSG) | `VOICE 000` (uPD) | Peak-to-Peak (`Vpp`) |
 | :--- | :---: | :---: | :---: | :--- |
 | **`IC6` Pin 21 (`MOL`)** | Y / N | - | - | `________ Vpp` |
 | **`IC6` Pin 20 (`MOR`)** | Y / N | - | - | `________ Vpp` |
@@ -53,13 +53,15 @@ Enter **`TEST SYSTEM -> OUTPUT TEST -> SOUND TEST`** (stock mono `puyopuy2` EPRO
 - [ ] **`MOL` vs `MOR` Loading Symmetry (`SOUND 004` FFT):** `MOL` vs `MOR` delta at `1 kHz`: `____ dB` | at `10 kHz`: `____ dB`
 - [ ] **Live `IC9` FM Filter `f_c` (`SOUND 004` FFT, CH1=`MOL`, CH2=`IC9` FM out or `VR1` wiper):**
   - `1 kHz` passband delta: `____ dB` | `-3.0 dB` cutoff `f_c`: `______ kHz` *(expect ~`3.39 kHz`)* | `10 kHz` vs `1 kHz`: `____ dB`
-- [ ] **35-second Supergun Baseline WAV** (`44.1`/`48 kHz`, AGC/EQ off, fixed `VR1` & interface gain, stock mono EPROMs):
-  - `0:00-0:05` Silence | `0:05-0:15` `SOUND 004` (Btn 2 Clear, 2s pause) | `0:17-0:25` `SOUND 049` x5 (~1.5s apart, 2s pause) | `0:27-0:35` `VOICE 000` x5.
+- [ ] **Raw Supergun Baseline WAV** (`44.1`/`48 kHz`, AGC/EQ off, fixed `VR1` & interface gain, stock mono EPROMs):
+  - `0:00-0:05` Silence | `0:05-0:15` `SOUND 004` (Btn 2 Clear, 2s pause) | `0:17-0:25` `SOUND 020` x3-5 (clear between plays) | `0:27-0:35` `VOICE 000` x3-5.
 
 ---
 
-## Step 4: Mechanical & Harness Measurements
+## Step 4: Mechanical, Harness & Prototype Bring-Up
 
 - [ ] **Target mounting spot / standoff area:** `______ x ______ mm` | **Z-clearance** (near `IC8` heatsink / `C43`): `____ mm`
 - [ ] **C2 PCB mounting hole diameter & spacing** (if standoff-mounting on PCB): `____ mm` dia, `____ x ____ mm` pitch
 - [ ] **Harness wire length** (`IC6`/`IC9`/JAMMA `+12V` to daughterboard `J2`, target `<= 150 mm`): `______ mm`
+- [ ] **Prototype standalone test (before connecting to C2):** current-limited `+12V` supply -> `+11.0V` rail / `+5.5V` `Vref` / `0V` RCA DC / no oscillation or switch pop
+- [ ] **Post-EPROM check (`puyopuy2s`):** `MEMORY TEST` `IC31`/`IC32` GOOD | `SOUND 038` (Right) | `SOUND 043` (Left) | `VOICE 000` (Centered)

@@ -46,7 +46,7 @@
  	required_device<palette_device> m_palette;
  	required_device<sega_315_5296_device> m_io;
  
-@@ -318,6 +336,58 @@
+@@ -318,6 +336,48 @@
  	m_sp_palbase = 0;
  
  	recompute_palette_tables();
@@ -57,46 +57,36 @@
 +{
 +	const bool stereo = (mode == 1 || mode == 2);
 +	const bool c2_filter = (mode == 1 || mode == 3);
-+	// Stage 1 (FM only): 47k || 1nF = 3.39 kHz C2 hardware FM LPF
-+	const double fm_cap = c2_filter ? CAP_N(1) : 0.0;
-+	m_ym_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, fm_cap);
-+	m_ym_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, fm_cap);
++	// Nominal Mega Amp time constants: 47 us for FM, 10 us for the full mix.
++	const double cap = c2_filter ? CAP_N(1) : 0.0;
++	m_ym_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, cap);
++	m_ym_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, cap);
 +	m_ym_l_to_r->set_output_gain(0, stereo ? 0.0f : 1.0f);
 +	m_ym_r->set_output_gain(0, stereo ? 1.0f : 0.0f);
-+	// Stage 2 (combined L/R output): 10k || 1nF = 15.92 kHz C2 upper cutoff
-+	const double out_cap = c2_filter ? CAP_N(1) : 0.0;
-+	m_out_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, out_cap);
-+	m_out_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, out_cap);
++	m_out_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, cap);
++	m_out_r->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(10), 0, 0, cap);
 +
-+	// Runtime stereo driver patch for stock Puyo Puyo 2 ROM (NOPs 0x047018 & 0x0470a4
-+	// and updates 0x1f8/0x1fa EPROM checksums so MEMORY TEST still passes).
++	// The audio port is shared by System C/C2 games. Only Puyo 2 needs ROM edits.
++	if (stereo == m_puyo2_stereo_patched || strcmp(machine().system().name, "puyopuy2"))
++		return;
++
 +	memory_region *const mainrom = memregion("maincpu");
-+	if (mainrom && mainrom->bytes() >= 0x0470a8)
-+	{
-+		uint16_t *const rom = reinterpret_cast<uint16_t *>(mainrom->base());
-+		if (stereo && !m_puyo2_stereo_patched
-+			&& rom[0x047018 >> 1] == 0x0604 && rom[0x04701a >> 1] == 0x0020
-+			&& rom[0x0470a4 >> 1] == 0x0000 && rom[0x0470a6 >> 1] == 0x00c0)
-+		{
-+			rom[0x047018 >> 1] = 0x4e71;
-+			rom[0x04701a >> 1] = 0x4e71;
-+			rom[0x0470a4 >> 1] = 0x4e71;
-+			rom[0x0470a6 >> 1] = 0x4e71;
-+			rom[0x0001f8 >> 1] = uint16_t(rom[0x0001f8 >> 1] + 0x969c);
-+			rom[0x0001fa >> 1] = uint16_t(rom[0x0001fa >> 1] + 0xde02);
-+			m_puyo2_stereo_patched = true;
-+		}
-+		else if (!stereo && m_puyo2_stereo_patched)
-+		{
-+			rom[0x047018 >> 1] = 0x0604;
-+			rom[0x04701a >> 1] = 0x0020;
-+			rom[0x0470a4 >> 1] = 0x0000;
-+			rom[0x0470a6 >> 1] = 0x00c0;
-+			rom[0x0001f8 >> 1] = uint16_t(rom[0x0001f8 >> 1] - 0x969c);
-+			rom[0x0001fa >> 1] = uint16_t(rom[0x0001fa >> 1] - 0xde02);
-+			m_puyo2_stereo_patched = false;
-+		}
-+	}
++	if (!mainrom || mainrom->bytes() < 0x0470a8)
++		return;
++
++	uint16_t *const rom = reinterpret_cast<uint16_t *>(mainrom->base());
++	if (stereo && (rom[0x047018 >> 1] != 0x0604 || rom[0x04701a >> 1] != 0x0020
++		|| rom[0x0470a4 >> 1] != 0x0000 || rom[0x0470a6 >> 1] != 0x00c0))
++		return;
++
++	// Replace ADDI.B and ORI.B with NOP pairs and adjust the two MEMORY TEST sums.
++	rom[0x047018 >> 1] = stereo ? 0x4e71 : 0x0604;
++	rom[0x04701a >> 1] = stereo ? 0x4e71 : 0x0020;
++	rom[0x0470a4 >> 1] = stereo ? 0x4e71 : 0x0000;
++	rom[0x0470a6 >> 1] = stereo ? 0x4e71 : 0x00c0;
++	rom[0x0001f8 >> 1] += stereo ? 0x969c : -0x969c;
++	rom[0x0001fa >> 1] += stereo ? 0xde02 : -0xde02;
++	m_puyo2_stereo_patched = stereo;
 +}
 +
 +INPUT_CHANGED_MEMBER(segac2_state::audio_mod_changed)
@@ -105,7 +95,7 @@
  }
  
  
-@@ -749,6 +819,13 @@
+@@ -749,6 +809,13 @@
  	PORT_DIPUNUSED_DIPLOC( 0x20, IP_ACTIVE_LOW, "SW2:6" )
  	PORT_DIPUNUSED_DIPLOC( 0x40, IP_ACTIVE_LOW, "SW2:7" )
  	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "SW2:8" )
@@ -119,7 +109,7 @@
  INPUT_PORTS_END
  
  
-@@ -1799,7 +1876,8 @@
+@@ -1799,7 +1866,8 @@
  	m_vdp->lv4_irq().set(FUNC(segac2_state::vdp_lv4irqline_callback_c2));
  	m_vdp->set_alt_timing(1);
  	m_vdp->set_screen("screen");
@@ -129,7 +119,7 @@
  	m_vdp->set_palette(m_palette);
  
  	TIMER(config, "scantimer").configure_scanline("gen_vdp", FUNC(sega315_5313_device::megadriv_scanline_timer_callback_alt_timing), "screen", 0, 1);
-@@ -1814,12 +1892,23 @@
+@@ -1814,12 +1882,23 @@
  	PALETTE(config, m_palette).set_entries(2048*3);
  
  	/* sound hardware */
@@ -156,7 +146,7 @@
  }
  
  void segac2_state::segac2(machine_config &config)
-@@ -1831,7 +1920,9 @@
+@@ -1831,7 +1910,9 @@
  	subdevice<sega_315_5296_device>("io")->out_cnt1_callback().set(m_upd7759, FUNC(upd7759_device::reset_w));
  
  	/* sound hardware */

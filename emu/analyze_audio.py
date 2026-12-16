@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
 """Multi-signal BizHawk Sound Test audio suite across all 5 comparison modes:
   1. c2_mono          - C2 Mono (Unfiltered / Stock MAME)
-  2. c2_mono_filtered - C2 Mono (Filtered / IC9 3.39/15.92 kHz)
+  2. c2_mono_filtered - C2 Mono (Filtered / model 3.39/15.92 kHz)
   3. c2_unfiltered    - C2 Stereo (Unfiltered)
-  4. c2_stereo        - C2 Stereo (Filtered / IC9 3.39/15.92 kHz)
-  5. md_stereo        - Mega Drive (Model 1, v1.1 JP)
+  4. c2_stereo        - C2 Stereo (Filtered / model 3.39/15.92 kHz)
+  5. md_stereo        - Mega Drive (Genesis Plus GX, JP Rev A)
 
-Captures 17 in-ROM test signals in one deterministic Sound Test session per system:
+Captures 17 in-ROM test signals in one scripted Sound Test session per system:
   - 6 looping stereo FM BGMs: raw 0x05, 0x06, 0x08, 0x0a, 0x0b, 0x0f
-  - 2 centered PSG/SFX:       raw 0x2c, 0x32
-  - 4 hard-panned FM SFX:     raw 0x39 (Hard-R), 0x3d (Hard-R 3ch), 0x40 (Hard-L), 0x4c (Hard-R)
+  - 2 centered FM + PSG effects:       raw 0x2c, 0x32
+  - 4 panned effects:         raw 0x39 (Hard-R), 0x3d (Stereo), 0x40 (Hard-L), 0x4c (Stereo)
   - 5 C2 uPD7759 voices:      C2 VOICE 000, 001, 002, 005, 010 (C2 modes only)
 
-Outputs raw WAVs (tracks/), loudness-matched WAVs (tracks_matched/), and plots to workspace/analysis/.
+Outputs raw WAVs (tracks/), RMS-matched WAVs (tracks_matched/), and plots to workspace/analysis/.
 """
 import argparse
 import os
-import subprocess
-import tempfile
 import wave
 
 import matplotlib
@@ -25,10 +23,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from verify_bizhawk_stereo import write_mame_config
+from verify_bizhawk_stereo import REPO, capture_wav
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EMUHAWK = os.path.join(REPO, "workspace", "BizHawk", "EmuHawk.exe")
 ROMS = os.path.join(REPO, "workspace", "roms")
 OUT_DIR = os.path.join(REPO, "workspace", "analysis")
 
@@ -157,29 +153,6 @@ def build_md_lua():
     return _emit_lua(events), f + 20, windows
 
 
-def capture_wav(rom_path, lua_code, wav_path, length, mame_audio_mode=None):
-    with tempfile.TemporaryDirectory(prefix="puyo2c2_cap_") as tmp:
-        lua_path = os.path.join(tmp, "drive.lua")
-        with open(lua_path, "w", encoding="utf-8") as f:
-            f.write(lua_code)
-        cfg_path = os.path.join(tmp, "config.ini")
-        write_mame_config(cfg_path, mame_audio_mode)
-        cmd = [
-            EMUHAWK,
-            rom_path,
-            f"--config={cfg_path}",
-            f"--lua={lua_path}",
-            "--dump-type=wave",
-            f"--dump-name={wav_path}",
-            f"--dump-length={length}",
-            "--dump-close",
-            "--chromeless",
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-        if res.returncode != 0 or not os.path.exists(wav_path):
-            raise RuntimeError(f"BizHawk capture failed for {rom_path} (rc={res.returncode})\n{res.stderr}")
-
-
 def load_wav(path):
     with wave.open(path, "rb") as w:
         nch, sw, sr, nf = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
@@ -201,7 +174,7 @@ def save_wav(path, sr, left, right):
 
 
 def dbfs(val):
-    return 20.0 * np.log10(max(val, 1e-12))
+    return 20.0 * np.log10(val) if val > 0 else -np.inf
 
 
 def compute_psd_linear(sig, sr, nfft=4096):
@@ -254,7 +227,6 @@ def analyze_slice(left, right, sr, f0, f1):
     ultra_tilt = float(np.mean(psd_db[ultra_band]) - np.mean(psd_db[low_band]))
 
     return {
-        "sr": sr,
         "left": la,
         "right": ra,
         "rms_l_db": dbfs(rms_l),
@@ -265,7 +237,6 @@ def analyze_slice(left, right, sr, f0, f1):
         "max_diff": max_diff,
         "freqs": freqs,
         "psd_lin": psd_lin,
-        "psd_db": psd_db,
         "hf_tilt_db": hf_tilt,
         "ultra_tilt_db": ultra_tilt,
     }
@@ -275,7 +246,7 @@ def plot_suite(metrics, out_png):
     fig = plt.figure(figsize=(16, 12), dpi=130)
     gs = fig.add_gridspec(3, 3, height_ratios=[1.0, 1.0, 1.35], hspace=0.40, wspace=0.28)
     gonio_keys = ["c2_mono_filtered", "c2_stereo", "md_stereo"]
-    gonio_labels = ["C2 Mono Filtered (IC9 3.39/15.92kHz)", "C2 Stereo Filtered (IC9 3.39/15.92kHz)", "Mega Drive Model 1 (v1.1 JP)"]
+    gonio_labels = ["C2 Mono Filtered (model 3.39/15.92kHz)", "C2 Stereo Filtered (model 3.39/15.92kHz)", "Mega Drive GPGX (JP Rev A)"]
     gonio_colors = ["#2c3e50", "#1f77b4", "#d62728"]
 
     # Row 1: Stereo Goniometers averaged across all 6 BGM tracks (RMS-normalized for visual shape comparison)
@@ -311,11 +282,11 @@ def plot_suite(metrics, out_png):
     w = 0.27
     for idx, (sk, sl) in enumerate(zip(gonio_keys, gonio_labels)):
         vals = [metrics[sk][k]["lr_bal_db"] if k in metrics[sk] else np.nan for k in bar_keys]
-        ax_bar.bar(x + (idx - 1) * w, vals, width=w, color=gonio_colors[idx], label=sl)
+        ax_bar.bar(x + (idx - 1) * w, np.clip(vals, -40, 40), width=w, color=gonio_colors[idx], label=sl)
     ax_bar.axhline(0, color="black", lw=0.8)
     ax_bar.set_xticks(x)
     ax_bar.set_xticklabels(bar_names, fontsize=7.5)
-    ax_bar.set_ylabel("L - R Balance (dB)\n(+ = Left, - = Right)")
+    ax_bar.set_ylabel("L - R Balance (dB, capped at ±40)\n(+ = Left, - = Right)")
     ax_bar.set_title("Axis 1 (Mono vs. Stereo): Channel Balance & Hard-Pan Isolation Across All 17 Signals", fontsize=10, fontweight="bold")
     ax_bar.set_ylim(-40, 40)
     ax_bar.grid(axis="y", alpha=0.25)
@@ -326,8 +297,8 @@ def plot_suite(metrics, out_png):
     vkeys = [k for k, *_ in VOICE_ITEMS]
     for sk, sl, col, ls in [
         ("c2_mono", "C2 Mono Unfiltered (Stock MAME)", "#7f8c8d", "--"),
-        ("c2_mono_filtered", "C2 Mono Filtered (IC9)", "#2c3e50", "-"),
-        ("c2_stereo", "C2 Stereo Filtered (IC9)", "#1f77b4", ":"),
+        ("c2_mono_filtered", "C2 Mono Filtered (model)", "#2c3e50", "-"),
+        ("c2_stereo", "C2 Stereo Filtered (model)", "#1f77b4", ":"),
     ]:
         f = metrics[sk][vkeys[0]]["freqs"]
         p_lin = np.mean([metrics[sk][k]["psd_lin"] for k in vkeys], axis=0)
@@ -351,10 +322,10 @@ def plot_suite(metrics, out_png):
     ax_spec = fig.add_subplot(gs[2, :])
     spec_modes = [
         ("c2_mono",          "C2 Mono Unfiltered (Stock MAME)",        "#7f8c8d", "--", 1.5),
-        ("c2_mono_filtered", "C2 Mono Filtered (IC9 3.39/15.92 kHz)",  "#2c3e50", "-",  1.5),
+        ("c2_mono_filtered", "C2 Mono Filtered (model 3.39/15.92 kHz)",  "#2c3e50", "-",  1.5),
         ("c2_unfiltered",    "C2 Stereo Unfiltered",                   "#ff7f0e", "--", 1.5),
-        ("c2_stereo",        "C2 Stereo Filtered (IC9 3.39/15.92 kHz)","#1f77b4", "-",  1.6),
-        ("md_stereo",        "Mega Drive Model 1 (v1.1 JP)",           "#d62728", "-",  1.5),
+        ("c2_stereo",        "C2 Stereo Filtered (model 3.39/15.92 kHz)","#1f77b4", "-",  1.6),
+        ("md_stereo",        "Mega Drive GPGX (JP Rev A)",           "#d62728", "-",  1.5),
     ]
     for sk, sl, col, ls, lw in spec_modes:
         f = metrics[sk]["bgm_06"]["freqs"]
@@ -368,17 +339,17 @@ def plot_suite(metrics, out_png):
         t16 = np.mean([metrics[sk][k]["ultra_tilt_db"] for k in BGM_KEYS])
         ax_spec.semilogx(fm, y_smooth - ref, lw=lw, ls=ls, color=col,
                          label=f"{sl} (4-16k: {t4:+.1f} dB, 16-20k: {t16:+.1f} dB)")
-    ax_spec.axvline(3386, color="#2ca02c", ls="--", lw=1.2, label="3.39 kHz C2 FM LPF (47k || 1nF)")
-    ax_spec.axvline(15915, color="#8c564b", ls=":", lw=1.1, label="15.92 kHz C2 Upper Cutoff (10k || 1nF)")
+    ax_spec.axvline(3386, color="#2ca02c", ls="--", lw=1.2, label="3.39 kHz nominal FM LPF (47k || 1nF)")
+    ax_spec.axvline(15915, color="#8c564b", ls=":", lw=1.1, label="15.92 kHz nominal mix LPF (10k || 1nF)")
     ax_spec.set_xlim(30, 20000)
     ax_spec.set_ylim(-55, 20)
     ax_spec.set_xlabel("Frequency (Hz)")
     ax_spec.set_ylabel("Relative Level (dB, normalized to 200-2000 Hz)")
-    ax_spec.set_title("Axis 2 (IC9 Filter vs. Unfiltered): 6-BGM Averaged Spectrum Across All 5 Modes", fontsize=10, fontweight="bold")
+    ax_spec.set_title("Axis 2 (RC model vs. unfiltered): 6-BGM Averaged Spectrum Across All 5 Modes", fontsize=10, fontweight="bold")
     ax_spec.grid(True, which="both", alpha=0.25)
     ax_spec.legend(loc="lower left", fontsize=7.5, ncol=2)
 
-    fig.suptitle("Puyo Puyo 2 Multi-Signal Audio Verification: Mono/Stereo x Filtered/Unfiltered vs. Mega Drive Model 1", fontsize=12, fontweight="bold")
+    fig.suptitle("Puyo Puyo 2 Multi-Signal Audio Verification: Mono/Stereo x Filtered/Unfiltered vs. Mega Drive GPGX", fontsize=12, fontweight="bold")
     fig.savefig(out_png, bbox_inches="tight")
     plt.close(fig)
 
@@ -393,28 +364,32 @@ def main():
     lua_md, len_md, win_md = build_md_lua()
 
     runs = [
-        ("c2_mono",          "C2 Mono Unfiltered (Stock MAME)",        os.path.join(ROMS, "puyopuy2.zip"),    lua_c2, len_c2, win_c2, None, os.path.join(OUT_DIR, "c2_mono.wav")),
-        ("c2_mono_filtered", "C2 Mono Filtered (IC9 3.39/15.92 kHz)",  os.path.join(ROMS, "puyopuy2.zip"),    lua_c2, len_c2, win_c2, 3,    os.path.join(OUT_DIR, "c2_mono_filtered.wav")),
-        ("c2_unfiltered",    "C2 Stereo Unfiltered",                   os.path.join(ROMS, "puyopuy2.zip"),    lua_c2, len_c2, win_c2, 2,    os.path.join(OUT_DIR, "c2_unfiltered.wav")),
-        ("c2_stereo",        "C2 Stereo Filtered (IC9 3.39/15.92 kHz)",os.path.join(ROMS, "puyopuy2.zip"),    lua_c2, len_c2, win_c2, 1,    os.path.join(OUT_DIR, "c2_stereo.wav")),
-        ("md_stereo",        "Mega Drive Model 1 (v1.1 JP)",           os.path.join(ROMS, "Puyo Puyo Tsuu (Japan) (Rev A).md"), lua_md, len_md, win_md, None, os.path.join(OUT_DIR, "md_stereo.wav")),
+        ("c2_mono", 0, win_c2),
+        ("c2_mono_filtered", 3, win_c2),
+        ("c2_unfiltered", 2, win_c2),
+        ("c2_stereo", 1, win_c2),
+        ("md_stereo", None, win_md),
     ]
     sys_order = [r[0] for r in runs]
 
     if not args.skip_capture:
-        for _, label, rom, lua, length, _, audio_mode, wav in runs:
-            assert os.path.exists(rom), f"Missing ROM: {rom}"
-            print(f"Capturing {label} ({length} frames)...")
-            capture_wav(rom, lua, wav, length, mame_audio_mode=audio_mode)
+        c2 = os.path.join(ROMS, "puyopuy2.zip")
+        md = os.path.join(ROMS, "Puyo Puyo Tsuu (Japan) (Rev A).md")
+        for rom in (c2, md):
+            assert os.path.isfile(rom), f"Missing ROM: {rom}"
+        for sk, mode, _ in runs:
+            rom, lua, length = (md, lua_md, len_md) if sk == "md_stereo" else (c2, lua_c2, len_c2)
+            print(f"Capturing {sk} ({length} frames)...")
+            capture_wav(rom, lua, os.path.join(OUT_DIR, f"{sk}.wav"), length, mode)
 
     tracks_dir = os.path.join(OUT_DIR, "tracks")
     matched_dir = os.path.join(OUT_DIR, "tracks_matched")
     os.makedirs(tracks_dir, exist_ok=True)
     os.makedirs(matched_dir, exist_ok=True)
-    target_rms = 10.0 ** (-22.0 / 20.0)  # -22 dBFS listening level (matches MD BGM)
+    target_rms = 10.0 ** (-22.0 / 20.0)  # -22 dBFS listening target
     metrics = {}
-    for sk, _, _, _, _, wins, _, wav in runs:
-        sr, l, r = load_wav(wav)
+    for sk, _, wins in runs:
+        sr, l, r = load_wav(os.path.join(OUT_DIR, f"{sk}.wav"))
         metrics[sk] = {}
         for k, (f0, f1) in wins.items():
             m = analyze_slice(l, r, sr, f0, f1)
@@ -444,26 +419,31 @@ def main():
     # Automated sanity assertions (Axis 1: Mono vs Stereo; Axis 2: Filtered vs Unfiltered)
     for sk in sys_order:
         for key, m in metrics[sk].items():
-            assert max(m["rms_l_db"], m["rms_r_db"]) > -60.0, f"{sk} {key} is silent"
+            levels = m["rms_l_db"], m["rms_r_db"]
+            required_level = max(levels) if key in ("sfx_39_r", "sfx_40_l") else min(levels)
+            assert required_level > -60.0, f"{sk} {key} missing expected audio"
     for key, _ in all_items:
         assert metrics["c2_mono"][key]["max_diff"] == 0.0, f"c2_mono {key} not bit-exact mono"
         assert metrics["c2_mono_filtered"][key]["max_diff"] == 0.0, f"c2_mono_filtered {key} not bit-exact mono"
-    for sk in ("c2_unfiltered", "c2_stereo"):
+    for sk in ("c2_unfiltered", "c2_stereo", "md_stereo"):
         for key in BGM_KEYS:
             assert metrics[sk][key]["side_mid_db"] > -20.0, f"{sk} {key} lacks stereo width"
         assert metrics[sk]["sfx_39_r"]["lr_bal_db"] < -20.0, f"{sk} sfx_39_r did not isolate Right"
         assert metrics[sk]["sfx_40_l"]["lr_bal_db"] > +20.0, f"{sk} sfx_40_l did not isolate Left"
         for key in ("sfx_3d_s", "sfx_4c_s"):
             assert metrics[sk][key]["side_mid_db"] > -10.0, f"{sk} {key} lacks stereo separation"
+        for key in ("psg_2c", "psg_32"):
+            assert metrics[sk][key]["side_mid_db"] < -40.0, f"{sk} {key} off center"
+    for raw, filtered in (("c2_mono", "c2_mono_filtered"), ("c2_unfiltered", "c2_stereo")):
         for key, *_ in VOICE_ITEMS:
-            assert metrics[sk][key]["max_diff"] == 0.0, f"{sk} {key} uPD7759 not centered"
-    for key in BGM_KEYS:
-        assert metrics["c2_mono_filtered"][key]["hf_tilt_db"] < metrics["c2_mono"][key]["hf_tilt_db"] - 8.0, (
-            f"c2_mono_filtered {key} missing 3.39 kHz FM rolloff"
-        )
-        assert metrics["c2_stereo"][key]["hf_tilt_db"] < metrics["c2_unfiltered"][key]["hf_tilt_db"] - 8.0, (
-            f"c2_stereo {key} missing 3.39 kHz FM rolloff"
-        )
+            for sk in (raw, filtered):
+                assert metrics[sk][key]["max_diff"] == 0.0, f"{sk} {key} uPD7759 not centered"
+            # Speech sees only the mix pole, roughly 1.7 dB down in this band.
+            drop = metrics[raw][key]["ultra_tilt_db"] - metrics[filtered][key]["ultra_tilt_db"]
+            assert 1.0 < drop < 2.5, f"{filtered} {key} unexpected 16-20 kHz attenuation: {drop:.2f} dB"
+        for key in BGM_KEYS:
+            drop = metrics[raw][key]["hf_tilt_db"] - metrics[filtered][key]["hf_tilt_db"]
+            assert drop > 8.0, f"{filtered} {key} missing FM rolloff"
 
     out_png = os.path.join(OUT_DIR, "c2_vs_md_audio_analysis.png")
     plot_suite(metrics, out_png)
@@ -471,4 +451,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Checks require assertions. Run Python without -O or PYTHONOPTIMIZE.")
     main()

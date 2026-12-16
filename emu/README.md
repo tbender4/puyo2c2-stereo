@@ -31,7 +31,7 @@ The [audio comparison page](../sample/index.html) pairs **Unfiltered** and **Fil
 - **`Stereo (Filtered / C2 3.39/15.92 kHz)`** *(hardware-faithful stereo)*
   - Same runtime stereo driver patch and `MOL`/`MOR` stereo routing
 
-The filtered audio settings are modeled by the two-stage System C2 `IC9` filter documented by **Ace & Villahed94** ([`mega_amp_ym3438_system_c2_schematic.png`](../docs/c2-hardware/mega_amp_ym3438_system_c2_schematic.png)).
+The filtered audio settings are modeled on the two-stage System C2 `IC9` filter documented by **Ace & Villahed94** ([`mega_amp_ym3438_system_c2_schematic.png`](../docs/c2-hardware/mega_amp_ym3438_system_c2_schematic.png)). Note that `3.39 / 15.92 kHz` are nominal analog references: at 44.1 kHz, MAME's discrete `flt_rc.cpp` reaches `-3 dB` near `3.45 kHz` on Stage 1 and `-1.81 dB` at Nyquist (`22.05 kHz`) on Stage 2. The runtime ROM patch is scoped strictly to `puyopuy2`, leaving other System C/C2 games untouched.
 
 ## Build & Verify (Windows + Docker Desktop)
 BizHawk's MAME core (`libmamearcade.wbx.zst`) is a Waterbox binary built against Linux/musl, so it must be compiled on Linux even when running on Windows BizHawk. `build_bizhawk_wbx.ps1` handles this automatically inside an `ubuntu:24.04` Docker container:
@@ -40,7 +40,7 @@ BizHawk's MAME core (`libmamearcade.wbx.zst`) is a Waterbox binary built against
 # 1. Build libmamearcade.wbx.zst (segac2-only; pass -Full for all arcade drivers)
 powershell -ExecutionPolicy Bypass -File .\emu\build_bizhawk_wbx.ps1
 
-# 2. Extract BizHawk to workspace/ and install the stereo core
+# 2. Extract BizHawk to workspace/ and install the stereo core (-Clean backs up any existing install)
 powershell -ExecutionPolicy Bypass -File .\emu\setup_workspace.ps1 -BizHawkZip <path-to-BizHawk-2.11.1-win-x64.zip>
 ```
 

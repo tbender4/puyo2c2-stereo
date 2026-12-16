@@ -3,17 +3,19 @@
 
 Standalone stereo audio patcher for Sega System C2 Puyo Puyo 2 (puyopuy2).
 Removes the C2 sound driver's two mono-downmix instructions and updates the
-16-bit EPROM checksums at 0x1f8 (IC32) / 0x1fa (IC31) so TEST SYSTEM ->
-MEMORY TEST passes on real hardware.
+16-bit EPROM checksums at 0x1f8 (IC32) / 0x1fa (IC31) for TEST SYSTEM ->
+MEMORY TEST. Physical hardware validation is still pending.
 
 Works on stock puyopuy2.zip and compatible C2 builds (stdlib-only, Python 3).
 WARNING: Only use stereo-patched EPROMs on a stereo-modded System C2 PCB
-(stock C2 hardware leaves YM3438 Pin 20 MOR unconnected).
+(a mono tap on MOL loses hard-right sounds).
 """
 import argparse
 import hashlib
 import os
+import shutil
 import struct
+import tempfile
 import zipfile
 import zlib
 
@@ -38,7 +40,7 @@ def compute_checksums(prog):
         raise ValueError(f'expected 1 MB program, got {len(prog)} bytes')
     return tuple(
         sum((prog[a] << 8) | prog[a + 2] for a in range(off, len(prog), 4)
-            if not (0x1f8 <= a < 0x200)) & 0xffff
+            if not (CHECKSUM_AT <= a < CHECKSUM_AT + 8)) & 0xffff
         for off in (0, 1)
     )
 
@@ -80,46 +82,50 @@ def apply_stereo(prog):
 
 
 def find_program_chips(entries):
-    """Locate (even_ic32_name, odd_ic31_name) inside a MAME zip's {name: bytes} dict."""
-    # 1. Exact stock CRC match (handles renamed files)
-    by_crc = {zlib.crc32(data) & 0xffffffff: name for name, data in entries.items() if len(data) == PROG_HALF_SIZE}
-    if STOCK_CRCS['even'] in by_crc and STOCK_CRCS['odd'] in by_crc:
-        return by_crc[STOCK_CRCS['even']], by_crc[STOCK_CRCS['odd']]
-
-    # 2. Standard .ic32 (even) / .ic31 (odd) suffix match (supports patched/translated C2 sets)
-    even = [n for n, d in entries.items() if len(d) == PROG_HALF_SIZE and n.lower().endswith('.ic32')]
-    odd = [n for n, d in entries.items() if len(d) == PROG_HALF_SIZE and n.lower().endswith('.ic31')]
-    if len(even) == 1 and len(odd) == 1:
-        return even[0], odd[0]
-
-    raise ValueError(
-        'could not unambiguously identify even (.ic32) and odd (.ic31) 512 KB program EPROMs in zip'
-    )
+    """Return the IC32 and IC31 filenames from the ZIP directory."""
+    chips = [entry for entry in entries if entry.file_size == PROG_HALF_SIZE]
+    # Prefer stock CRCs even if the files were renamed.
+    even = [e.filename for e in chips if e.CRC == STOCK_CRCS['even']]
+    odd = [e.filename for e in chips if e.CRC == STOCK_CRCS['odd']]
+    if len(even) > 1 or len(odd) > 1:
+        raise ValueError('duplicate stock EPROM in zip')
+    if not (even and odd):
+        even = [e.filename for e in chips if e.filename.lower().endswith('.ic32')]
+        odd = [e.filename for e in chips if e.filename.lower().endswith('.ic31')]
+    if len(even) != 1 or len(odd) != 1:
+        raise ValueError('expected one even (.ic32) and one odd (.ic31) 512 KB program EPROM in zip')
+    return even[0], odd[0]
 
 
 def patch_zip(src_zip, out_zip):
     if os.path.exists(out_zip) and os.path.samefile(src_zip, out_zip):
         raise ValueError('output zip path must differ from input zip path (refusing to overwrite source ROM)')
-    with zipfile.ZipFile(src_zip, 'r') as zin:
-        entries = {info.filename: zin.read(info) for info in zin.infolist() if not info.is_dir()}
+    with zipfile.ZipFile(src_zip) as zin:
+        entries = [e for e in zin.infolist() if not e.is_dir()]
+        if len({e.filename.casefold() for e in entries}) != len(entries):
+            raise ValueError('duplicate zip entry')
+        even_name, odd_name = find_program_chips(entries)
+        prog = interleave(zin.read(even_name), zin.read(odd_name))
+        old_sums = struct.unpack_from('>HH', prog, CHECKSUM_AT)
+        patched, new_sums = apply_stereo(prog)
+        if old_sums != compute_checksums(prog):
+            raise ValueError('input EPROM checksums do not match. Verify the dump before patching')
+        new_even, new_odd = split(patched)
+        replacements = {even_name: new_even, odd_name: new_odd}
 
-    even_name, odd_name = find_program_chips(entries)
-    prog = interleave(entries[even_name], entries[odd_name])
-    old_sums = struct.unpack_from('>HH', prog, CHECKSUM_AT)
-    patched, new_sums = apply_stereo(prog)
-    new_even, new_odd = split(patched)
-
-    out_dir = os.path.dirname(os.path.abspath(out_zip))
-    if out_dir:
+        out_dir = os.path.dirname(os.path.abspath(out_zip))
         os.makedirs(out_dir, exist_ok=True)
-    with zipfile.ZipFile(out_zip, 'w', zipfile.ZIP_DEFLATED) as zout:
-        for name, data in entries.items():
-            if name == even_name:
-                zout.writestr(name, new_even)
-            elif name == odd_name:
-                zout.writestr(name, new_odd)
-            else:
-                zout.writestr(name, data)
+        with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+            staged = os.path.join(tmp, 'stereo.zip')
+            with zipfile.ZipFile(staged, 'w', zipfile.ZIP_DEFLATED) as zout:
+                for entry in entries:
+                    name = entry.filename
+                    if name in replacements:
+                        zout.writestr(name, replacements[name])
+                    else:
+                        with zin.open(entry) as src, zout.open(name, 'w') as dest:
+                            shutil.copyfileobj(src, dest)
+            os.replace(staged, out_zip)
 
     return {
         'even_name': even_name,
@@ -145,13 +151,13 @@ def main():
         description='Patch a Sega System C2 Puyo Puyo 2 zip to restore YM3438 stereo panning.'
     )
     p.add_argument('input_zip', help='Input MAME zip (e.g. puyopuy2.zip)')
-    p.add_argument('-o', '--output', help='Output zip path (default: <input>-stereo.zip)')
+    p.add_argument('-o', '--output', help='Output zip path (default: puyopuy2s.zip for puyopuy2.zip, otherwise <input>-stereo.zip)')
     args = p.parse_args()
 
     out_zip = args.output or default_out_path(args.input_zip)
     try:
         info = patch_zip(args.input_zip, out_zip)
-    except (OSError, zipfile.BadZipFile, ValueError) as exc:
+    except (OSError, zipfile.BadZipFile, ValueError, RuntimeError) as exc:
         raise SystemExit(f'error: {exc}')
 
     print(f'written {out_zip}')

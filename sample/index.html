@@ -28,15 +28,15 @@
 </head>
 <body>
 <h1>Puyo Puyo 2 (Sega System C2) Audio Comparison</h1>
-<p class="lead">Lossless 16-bit 44.1 kHz FLAC clips from in-game Sound Test, loudness-matched (-22 dBFS) for A/B listening.</p>
+<p class="lead">Emulated Sound Test clips in 16-bit, 44.1 kHz FLAC. Each targets −22 dBFS RMS across both channels, with peaks capped at 95% of full scale. Filtered clips use the Mega Amp model.</p>
 <div class="wrap">
 <table>
   <thead>
     <tr>
       <th>Signal</th>
-      <th>C2 Mono<span class="sub">Unfiltered (Stock MAME) / Filtered (IC9)</span></th>
-      <th>C2 Stereo<span class="sub">Unfiltered / Filtered (IC9)</span></th>
-      <th>Mega Drive<span class="sub">Model 1 (v1.1 JP)</span></th>
+      <th>C2 Mono<span class="sub">Unfiltered / Filtered</span></th>
+      <th>C2 Stereo<span class="sub">Unfiltered / Filtered</span></th>
+      <th>Mega Drive<span class="sub">Genesis Plus GX (JP Rev A)</span></th>
     </tr>
   </thead>
   <tbody id="rows"></tbody>
@@ -45,40 +45,41 @@
 <p class="foot">Audio clips are short excerpts from Puyo Puyo 2, provided strictly for non-commercial technical comparison and preservation research, and are not covered by this repository's BSD-3-Clause License.</p>
 <script>
 const COLS = [
-  { pairs: [["Unfiltered", "c2_mono"], ["Filtered", "c2_mono_filtered"]] },
-  { pairs: [["Unfiltered", "c2_unfiltered"], ["Filtered", "c2_stereo"]] },
+  { name: "C2 mono", pairs: [["Unfiltered", "c2_mono"], ["Filtered", "c2_mono_filtered"]] },
+  { name: "C2 stereo", pairs: [["Unfiltered", "c2_unfiltered"], ["Filtered", "c2_stereo"]] },
   { md: true, key: "md_stereo" },
 ];
 
 const GROUPS = [
-  ["FM BGM (30.0s clips, Stereo)", true, [
+  ["FM music (30 s except 0x0a, 27.8 s)", true, [
     ["bgm_05", "BGM 0x05", "", "Stereo FM spread and 3.39 kHz warmth"],
     ["bgm_06", "BGM 0x06", "", "Alternating L/R panning"],
     ["bgm_08", "BGM 0x08", "", "FM channel separation and bass parity"],
     ["bgm_0a", "BGM 0x0a", "", ""],
-    ["bgm_0b", "BGM 0x0b", "", "Treble rolloff vs. unfiltered aliasing"],
+    ["bgm_0b", "BGM 0x0b", "", "Treble with and without filtering"],
     ["bgm_0f", "BGM 0x0f", "", ""],
   ]],
   ["SFX", true, [
-    ["psg_2c",   "SFX 0x2c", "Centered", "Center balance (L == R parity)"],
-    ["psg_32",   "SFX 0x32", "Centered", "Looping centered SFX"],
+    ["psg_2c",   "SFX 0x2c", "Centered", "FM and PSG together"],
+    ["psg_32",   "SFX 0x32", "Centered", "Sustained FM and PSG"],
     ["sfx_39_r", "SFX 0x39", "Hard-R",   "Right-only isolation"],
-    ["sfx_3d_s", "SFX 0x3d", "Stereo",   "Multi-channel FM stereo movement"],
+    ["sfx_3d_s", "SFX 0x3d", "Stereo",   "Stereo movement with centered PSG"],
     ["sfx_40_l", "SFX 0x40", "Hard-L",   "Left-only isolation"],
     ["sfx_4c_s", "SFX 0x4c", "Stereo",   ""],
   ]],
   ["C2 uPD7759 Voices (C2 only)", false, [
     ["voice_00", "VOICE 000", "Centered", "Bypasses 3.39 kHz FM filter"],
-    ["voice_01", "VOICE 001", "Centered", "Speech clarity up to 15.92 kHz"],
+    ["voice_01", "VOICE 001", "Centered", "Listen for the output filter"],
     ["voice_02", "VOICE 002", "", ""],
     ["voice_05", "VOICE 005", "", ""],
     ["voice_10", "VOICE 010", "", ""],
   ]],
 ];
 
-function makeAudio(src) {
+function makeAudio(src, label) {
   const a = document.createElement("audio");
   a.controls = true;
+  a.setAttribute("aria-label", label);
   a.preload = "none";
   a.src = src;
   return a;
@@ -112,7 +113,7 @@ for (const [heading, hasMd, items] of GROUPS) {
       const td = tr.insertCell();
       if (col.md) {
         if (!hasMd) { td.className = "na"; td.textContent = "N/A"; continue; }
-        td.appendChild(makeAudio(`${key}_${col.key}.flac`));
+        td.appendChild(makeAudio(`${key}_${col.key}.flac`, `${label}, Mega Drive`));
         continue;
       }
       const stack = document.createElement("div");
@@ -123,7 +124,7 @@ for (const [heading, hasMd, items] of GROUPS) {
         const sp = document.createElement("span");
         sp.className = "lbl";
         sp.textContent = lbl;
-        row.append(sp, makeAudio(`${key}_${suffix}.flac`));
+        row.append(sp, makeAudio(`${key}_${suffix}.flac`, `${label}, ${col.name}, ${lbl}`));
         stack.appendChild(row);
       }
       td.appendChild(stack);

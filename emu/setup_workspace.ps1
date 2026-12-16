@@ -10,17 +10,21 @@ $BhDir = Join-Path $WsRoot "BizHawk"
 $RomsDir = Join-Path $WsRoot "roms"
 $WbxBuilt = Join-Path $WsRoot "build\libmamearcade.wbx.zst"
 
-if ($Clean -and (Test-Path $BhDir)) {
-    Remove-Item $BhDir -Recurse -Force
-}
-
-if (-not (Test-Path (Join-Path $BhDir "EmuHawk.exe"))) {
-    if (-not $BizHawkZip -or -not (Test-Path $BizHawkZip)) {
+if ($Clean -or -not (Test-Path -LiteralPath (Join-Path $BhDir "EmuHawk.exe"))) {
+    if (-not $BizHawkZip -or -not (Test-Path -LiteralPath $BizHawkZip -PathType Leaf)) {
         throw "BizHawk zip not found. Pass -BizHawkZip <path-to-BizHawk-2.11.1-win-x64.zip>"
     }
-    Write-Host "=== Extracting BizHawk to $BhDir ==="
-    New-Item -ItemType Directory -Force $BhDir | Out-Null
-    Expand-Archive -Path $BizHawkZip -DestinationPath $BhDir -Force
+    $Staging = Join-Path $WsRoot "BizHawk-new-$([guid]::NewGuid())"
+    Expand-Archive -LiteralPath $BizHawkZip -DestinationPath $Staging
+    if (-not (Test-Path -LiteralPath (Join-Path $Staging "EmuHawk.exe") -PathType Leaf)) {
+        throw "Missing EmuHawk.exe at the root of $BizHawkZip. Inspect $Staging."
+    }
+    if (Test-Path -LiteralPath $BhDir) {
+        $Backup = "BizHawk-backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
+        Rename-Item -LiteralPath $BhDir -NewName $Backup
+        Write-Host "Kept previous installation and saves in $WsRoot\$Backup"
+    }
+    Rename-Item -LiteralPath $Staging -NewName "BizHawk"
 }
 
 # Install stereo libmamearcade.wbx.zst if built (BizHawk 2.11.1 loads .wbx.zst)
