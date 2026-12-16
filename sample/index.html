@@ -3,44 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puyo Puyo 2 (Sega System C2) - Stereo Audio Samples</title>
+<title>Puyo Puyo 2 (Sega System C2) - Audio Comparison</title>
 <style>
   :root { color-scheme: light dark; }
-  body { font: 14px/1.45 system-ui, sans-serif; max-width: 1180px; margin: 24px auto; padding: 0 16px; }
-  h1 { font-size: 1.35rem; margin: 0 0 6px; }
-  p { margin: 0 0 16px; opacity: 0.85; }
+  body { font: 14px/1.45 system-ui, -apple-system, sans-serif; max-width: 1120px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 1.25rem; margin: 0 0 4px; font-weight: 600; }
+  p.lead { margin: 0 0 18px; opacity: 0.78; }
   .wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; min-width: 780px; }
-  th, td { border-bottom: 1px solid #8884; padding: 8px 6px; text-align: left; vertical-align: middle; }
-  th { position: sticky; top: 0; background: Canvas; font-size: 0.85rem; }
+  table { border-collapse: collapse; width: 100%; min-width: 860px; }
+  th, td { border-bottom: 1px solid #8883; padding: 8px 10px; text-align: left; vertical-align: middle; }
+  th { position: sticky; top: 0; background: Canvas; font-size: 0.85rem; font-weight: 600; border-bottom: 2px solid #8886; }
+  th + th, td + td { border-left: 1px solid #8882; }
   td.name { white-space: nowrap; font-weight: 600; font-size: 0.85rem; }
   .sub { display: block; font-weight: 400; font-size: 0.75rem; opacity: 0.68; margin-top: 2px; }
-  .tag { display: inline-block; font-weight: 600; font-size: 0.7rem; padding: 1px 6px; margin-left: 6px; border: 1px solid #8886; border-radius: 999px; opacity: 0.8; vertical-align: middle; }
-  td.na { opacity: 0.45; font-size: 0.85rem; text-align: center; }
-  tr.sec td { padding-top: 16px; font-weight: 700; font-size: 0.9rem; border-bottom: 2px solid #8886; }
-  audio { width: 215px; height: 32px; display: block; }
+  .tag { display: inline-block; font-weight: 500; font-size: 0.7rem; padding: 0 5px; margin-left: 6px; border: 1px solid #8885; border-radius: 3px; opacity: 0.78; vertical-align: baseline; }
+  td.na { opacity: 0.4; font-size: 0.82rem; text-align: center; }
+  tr.sec td { padding: 16px 10px 6px; font-weight: 600; font-size: 0.85rem; border-bottom: 1px solid #8886; border-left: none; letter-spacing: 0.01em; }
+  .stack { display: flex; flex-direction: column; gap: 4px; }
+  .pair { display: grid; grid-template-columns: 4.3rem 1fr; align-items: center; gap: 6px; }
+  .lbl { font-size: 0.74rem; opacity: 0.72; text-align: right; user-select: none; }
+  audio { width: 215px; height: 30px; display: block; }
+  .foot { margin-top: 16px; font-size: 0.75rem; opacity: 0.65; }
 </style>
 </head>
 <body>
-<h1>Puyo Puyo 2 (Sega System C2) Stereo Audio Comparison</h1>
-<p>Lossless 16-bit 44.1 kHz FLAC samples from in-game Sound Test, loudness-matched for A/B listening.</p>
+<h1>Puyo Puyo 2 (Sega System C2) Audio Comparison</h1>
+<p class="lead">Lossless 16-bit 44.1 kHz FLAC clips from in-game Sound Test, loudness-matched (-22 dBFS) for A/B listening.</p>
 <div class="wrap">
 <table>
   <thead>
     <tr>
       <th>Signal</th>
-      <th>C2 Mono (Stock MAME)</th>
-      <th>C2 Stereo (3.39/15.92 kHz)</th>
-      <th>C2 Stereo (Unfiltered)</th>
-      <th>Mega Drive (v1.1 JP)</th>
+      <th>C2 Mono<span class="sub">Unfiltered (Stock MAME) / Filtered (IC9)</span></th>
+      <th>C2 Stereo<span class="sub">Unfiltered / Filtered (IC9)</span></th>
+      <th>Mega Drive<span class="sub">Model 1 (v1.1 JP)</span></th>
     </tr>
   </thead>
   <tbody id="rows"></tbody>
 </table>
 </div>
-<p class="sub" style="margin-top: 16px;">Audio clips are short excerpts from Puyo Puyo 2 (originally Compile; Puyo Puyo IP owned by SEGA), provided strictly for non-commercial technical comparison and preservation research, and are not covered by this repository's BSD-3-Clause License.</p>
+<p class="foot">Audio clips are short excerpts from Puyo Puyo 2, provided strictly for non-commercial technical comparison and preservation research, and are not covered by this repository's BSD-3-Clause License.</p>
 <script>
-const SYS = ["c2_mono", "c2_stereo", "c2_unfiltered", "md_stereo"];
+const COLS = [
+  { pairs: [["Unfiltered", "c2_mono"], ["Filtered", "c2_mono_filtered"]] },
+  { pairs: [["Unfiltered", "c2_unfiltered"], ["Filtered", "c2_stereo"]] },
+  { md: true, key: "md_stereo" },
+];
+
 const GROUPS = [
   ["FM BGM (30.0s clips, Stereo)", true, [
     ["bgm_05", "BGM 0x05", "", "Stereo FM spread and 3.39 kHz warmth"],
@@ -67,12 +76,20 @@ const GROUPS = [
   ]],
 ];
 
+function makeAudio(src) {
+  const a = document.createElement("audio");
+  a.controls = true;
+  a.preload = "none";
+  a.src = src;
+  return a;
+}
+
 const tb = document.getElementById("rows");
 for (const [heading, hasMd, items] of GROUPS) {
   const hr = tb.insertRow();
   hr.className = "sec";
   const hc = hr.insertCell();
-  hc.colSpan = 5;
+  hc.colSpan = 4;
   hc.textContent = heading;
   for (const [key, label, tag, note] of items) {
     const tr = tb.insertRow();
@@ -91,14 +108,25 @@ for (const [heading, hasMd, items] of GROUPS) {
       sub.textContent = note;
       nc.appendChild(sub);
     }
-    for (const s of SYS) {
+    for (const col of COLS) {
       const td = tr.insertCell();
-      if (s === "md_stereo" && !hasMd) { td.className = "na"; td.textContent = "N/A"; continue; }
-      const a = document.createElement("audio");
-      a.controls = true;
-      a.preload = "none";
-      a.src = `${key}_${s}.flac`;
-      td.appendChild(a);
+      if (col.md) {
+        if (!hasMd) { td.className = "na"; td.textContent = "N/A"; continue; }
+        td.appendChild(makeAudio(`${key}_${col.key}.flac`));
+        continue;
+      }
+      const stack = document.createElement("div");
+      stack.className = "stack";
+      for (const [lbl, suffix] of col.pairs) {
+        const row = document.createElement("div");
+        row.className = "pair";
+        const sp = document.createElement("span");
+        sp.className = "lbl";
+        sp.textContent = lbl;
+        row.append(sp, makeAudio(`${key}_${suffix}.flac`));
+        stack.appendChild(row);
+      }
+      td.appendChild(stack);
     }
   }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end BizHawk WAV stereo verification on stock puyopuy2.zip (Mono vs Stereo Sync Setting)."""
+"""End-to-end BizHawk WAV verification on stock puyopuy2.zip across all 4 Audio Output modes."""
 import json
 import math
 import os
@@ -28,7 +28,7 @@ end
 
 
 def write_mame_config(path, audio_mode):
-    """Write a minimal BizHawk 2.11.1 config.ini selecting MAME Audio Output mode (None/0=Mono, 1=Stereo C2)."""
+    """Write a minimal BizHawk 2.11.1 config.ini selecting MAME Audio Output mode (0=Mono Unfilt, 1=Stereo Filt, 2=Stereo Unfilt, 3=Mono Filt)."""
     cfg = {
         "LastWrittenFrom": "2.11.1",
         "LastWrittenFromDetailed": "Version 2.11.1",
@@ -54,7 +54,9 @@ def analyze_wav(path):
     rms_r = math.sqrt(sum(x * x for x in right) / len(right))
     rms_diff = math.sqrt(sum((a - b) * (a - b) for a, b in zip(left, right)) / len(left))
     max_diff = max(abs(a - b) for a, b in zip(left, right))
-    return sr, nf, rms_l, rms_r, rms_diff, max_diff
+    # First-difference RMS tracks high-frequency energy (filtered modes attenuate sharply)
+    hf_rms = math.sqrt(sum((left[i] - left[i - 1]) ** 2 for i in range(1, len(left))) / (len(left) - 1))
+    return sr, nf, rms_l, rms_r, rms_diff, max_diff, hf_rms
 
 
 def run_case(label, audio_mode, lua_path, tmp):
@@ -86,15 +88,27 @@ def main():
         with open(lua_path, "w", encoding="utf-8") as f:
             f.write(LUA_SCRIPT)
 
-        sr_m, nf_m, rl_m, rr_m, rd_m, md_m = run_case("mono", None, lua_path, tmp)
-        print(f"puyopuy2 Mono   ({sr_m}Hz, {nf_m}f): RMS_L={rl_m:.1f} RMS_R={rr_m:.1f} RMS(L-R)={rd_m:.1f} MAX|L-R|={md_m}")
-        assert rl_m > 100 and rr_m > 100, "stock puyopuy2 mono produced silence"
-        assert md_m == 0, f"stock puyopuy2 mono should be bit-exact mono, got MAX|L-R|={md_m}"
+        sr_m, nf_m, rl_m, rr_m, rd_m, md_m, hf_m = run_case("mono_unfiltered", 0, lua_path, tmp)
+        print(f"puyopuy2 Mono Unfiltered   ({sr_m}Hz, {nf_m}f): RMS_L={rl_m:.1f} RMS_R={rr_m:.1f} RMS(L-R)={rd_m:.1f} MAX|L-R|={md_m} HF={hf_m:.1f}")
+        assert rl_m > 100 and rr_m > 100, "mono_unfiltered produced silence"
+        assert md_m == 0, f"mono_unfiltered not bit-exact mono, got MAX|L-R|={md_m}"
 
-        sr_s, nf_s, rl_s, rr_s, rd_s, md_s = run_case("stereo", 1, lua_path, tmp)
-        print(f"puyopuy2 Stereo ({sr_s}Hz, {nf_s}f): RMS_L={rl_s:.1f} RMS_R={rr_s:.1f} RMS(L-R)={rd_s:.1f} MAX|L-R|={md_s}")
-        assert rl_s > 100 and rr_s > 100, "stock puyopuy2 stereo produced silence"
-        assert rd_s > 200 and md_s > 500, f"stock puyopuy2 stereo lacks L/R separation: RMS(L-R)={rd_s:.1f}"
+        sr_mf, nf_mf, rl_mf, rr_mf, rd_mf, md_mf, hf_mf = run_case("mono_filtered", 3, lua_path, tmp)
+        print(f"puyopuy2 Mono Filtered     ({sr_mf}Hz, {nf_mf}f): RMS_L={rl_mf:.1f} RMS_R={rr_mf:.1f} RMS(L-R)={rd_mf:.1f} MAX|L-R|={md_mf} HF={hf_mf:.1f}")
+        assert rl_mf > 100 and rr_mf > 100, "mono_filtered produced silence"
+        assert md_mf == 0, f"mono_filtered not bit-exact mono, got MAX|L-R|={md_mf}"
+        assert hf_mf < hf_m * 0.7, f"mono_filtered did not attenuate HF ({hf_mf:.1f} vs {hf_m:.1f})"
+
+        sr_su, nf_su, rl_su, rr_su, rd_su, md_su, hf_su = run_case("stereo_unfiltered", 2, lua_path, tmp)
+        print(f"puyopuy2 Stereo Unfiltered ({sr_su}Hz, {nf_su}f): RMS_L={rl_su:.1f} RMS_R={rr_su:.1f} RMS(L-R)={rd_su:.1f} MAX|L-R|={md_su} HF={hf_su:.1f}")
+        assert rl_su > 100 and rr_su > 100, "stereo_unfiltered produced silence"
+        assert rd_su > 200 and md_su > 500, f"stereo_unfiltered lacks L/R separation: RMS(L-R)={rd_su:.1f}"
+
+        sr_s, nf_s, rl_s, rr_s, rd_s, md_s, hf_s = run_case("stereo_filtered", 1, lua_path, tmp)
+        print(f"puyopuy2 Stereo Filtered   ({sr_s}Hz, {nf_s}f): RMS_L={rl_s:.1f} RMS_R={rr_s:.1f} RMS(L-R)={rd_s:.1f} MAX|L-R|={md_s} HF={hf_s:.1f}")
+        assert rl_s > 100 and rr_s > 100, "stereo_filtered produced silence"
+        assert rd_s > 200 and md_s > 500, f"stereo_filtered lacks L/R separation: RMS(L-R)={rd_s:.1f}"
+        assert hf_s < hf_su * 0.7, f"stereo_filtered did not attenuate HF ({hf_s:.1f} vs {hf_su:.1f})"
 
     print("BIZHAWK STEREO VERIFICATION: PASS")
 

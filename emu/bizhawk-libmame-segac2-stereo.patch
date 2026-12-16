@@ -36,7 +36,7 @@
  	optional_device<upd7759_device> m_upd7759;
  	required_device<ym3438_device> m_ymsnd;
 +	required_device<filter_rc_device> m_ym_l;
-+	required_device<filter_rc_device> m_ym_l_to_r;
++	required_device<mixer_device> m_ym_l_to_r;
 +	required_device<filter_rc_device> m_ym_r;
 +	required_device<filter_rc_device> m_out_l;
 +	required_device<filter_rc_device> m_out_r;
@@ -56,7 +56,7 @@
 +void segac2_state::update_audio_mode(uint8_t mode)
 +{
 +	const bool stereo = (mode == 1 || mode == 2);
-+	const bool c2_filter = (mode == 1);
++	const bool c2_filter = (mode == 1 || mode == 3);
 +	// Stage 1 (FM only): 47k || 1nF = 3.39 kHz C2 hardware FM LPF
 +	const double fm_cap = c2_filter ? CAP_N(1) : 0.0;
 +	m_ym_l->filter_rc_set_RC(filter_rc_device::LOWPASS, RES_K(47), 0, 0, fm_cap);
@@ -105,20 +105,21 @@
  }
  
  
-@@ -749,6 +819,12 @@
+@@ -749,6 +819,13 @@
  	PORT_DIPUNUSED_DIPLOC( 0x20, IP_ACTIVE_LOW, "SW2:6" )
  	PORT_DIPUNUSED_DIPLOC( 0x40, IP_ACTIVE_LOW, "SW2:7" )
  	PORT_DIPUNUSED_DIPLOC( 0x80, IP_ACTIVE_LOW, "SW2:8" )
 +
 +	PORT_START("AUDIO_MOD")
 +	PORT_DIPNAME( 0x03, 0x00, "Audio Output" ) PORT_CHANGED_MEMBER(DEVICE_SELF, segac2_state, audio_mod_changed, 0)
-+	PORT_DIPSETTING(    0x00, "Mono (Stock MAME)" )
-+	PORT_DIPSETTING(    0x01, "Stereo (C2 3.39/15.92 kHz)" )
++	PORT_DIPSETTING(    0x00, "Mono (Unfiltered / Stock MAME)" )
++	PORT_DIPSETTING(    0x01, "Stereo (Filtered / C2 3.39/15.92 kHz)" )
 +	PORT_DIPSETTING(    0x02, "Stereo (Unfiltered)" )
++	PORT_DIPSETTING(    0x03, "Mono (Filtered / C2 3.39/15.92 kHz)" )
  INPUT_PORTS_END
  
  
-@@ -1799,7 +1875,8 @@
+@@ -1799,7 +1876,8 @@
  	m_vdp->lv4_irq().set(FUNC(segac2_state::vdp_lv4irqline_callback_c2));
  	m_vdp->set_alt_timing(1);
  	m_vdp->set_screen("screen");
@@ -128,7 +129,7 @@
  	m_vdp->set_palette(m_palette);
  
  	TIMER(config, "scantimer").configure_scanline("gen_vdp", FUNC(sega315_5313_device::megadriv_scanline_timer_callback_alt_timing), "screen", 0, 1);
-@@ -1814,12 +1891,24 @@
+@@ -1814,12 +1892,23 @@
  	PALETTE(config, m_palette).set_entries(2048*3);
  
  	/* sound hardware */
@@ -142,8 +143,8 @@
 +	MIXER(config, "mix_l").add_route(0, "out_l", 1.0);
 +	MIXER(config, "mix_r").add_route(0, "out_r", 1.0);
 +
-+	FILTER_RC(config, m_ym_l).set_lowpass(RES_K(47), 0).add_route(0, "mix_l", 0.50);
-+	FILTER_RC(config, m_ym_l_to_r).set_lowpass(RES_K(47), 0).add_route(0, "mix_r", 0.50);
++	MIXER(config, m_ym_l_to_r).add_route(0, "mix_r", 0.50);
++	FILTER_RC(config, m_ym_l).set_lowpass(RES_K(47), 0).add_route(0, "mix_l", 0.50).add_route(0, "ym_l_to_r", 1.0);
 +	FILTER_RC(config, m_ym_r).set_lowpass(RES_K(47), 0).add_route(0, "mix_r", 0.50);
  
  	YM3438(config, m_ymsnd, XL2_CLOCK/7);
@@ -151,7 +152,6 @@
 -	m_ymsnd->add_route(0, "mono", 0.50);
 -	/* right channel not connected */
 +	m_ymsnd->add_route(0, "ym_l", 1.0);
-+	m_ymsnd->add_route(0, "ym_l_to_r", 1.0);
 +	m_ymsnd->add_route(1, "ym_r", 1.0);
  }
  
