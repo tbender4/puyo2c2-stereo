@@ -1,6 +1,6 @@
 # BizHawk Libmame Stereo System C2 Core
 
-Emulator implementation for *Puyo Puyo 2* stereo on Sega System C2 (`TASEmulators/mame@mamehawk0252`). Works directly on **stock `puyopuy2.zip`**.
+Emulator implementation for *Puyo Puyo 2* stereo on Sega System C2. Works directly on **stock `puyopuy2.zip`**.
 
 ## A Note on C2 Audio and Emulation
 
@@ -11,19 +11,19 @@ Stock System C2 hardware downmixes FM audio to mono (only wiring `YM3438` `MOL`)
 | Mode | Channel Routing | `IC9` Analog Filter | Reference / Hardware Equivalent |
 | :--- | :--- | :--- | :--- |
 | **C2 Mono (Unfiltered)** | Mono (`MOL` only) | Off (raw chip output) | Stock MAME (`segac2.cpp`) |
-| **C2 Mono (Filtered)** | Mono (`MOL` only) | On (`3.39 / 15.92 kHz`) | Stock real System C2 arcade PCB (warm cabinet mono) |
-| **C2 Stereo (Unfiltered)** | Stereo (`MOL` + `MOR`) | Off | Patched ROM + daughterboard (`SW1` open); crisp MAME-style stereo |
-| **C2 Stereo (Filtered)** | Stereo (`MOL` + `MOR`) | On (`3.39 / 15.92 kHz` on L & R) | Patched ROM + daughterboard (`SW1` closed); factory-faithful warm C2 stereo |
+| **C2 Mono (Filtered)** | Mono (`MOL` only) | On (`3.39 / 15.92 kHz`) | Stock real System C2 arcade PCB |
+| **C2 Stereo (Unfiltered)** | Stereo (`MOL` + `MOR`) | Off | Patched ROM with separate `MOL` and `MOR` outputs |
+| **C2 Stereo (Filtered)** | Stereo (`MOL` + `MOR`) | On (`3.39 / 15.92 kHz` on L & R) | A proposed stereo daughterboard would recreate the stock C2 filter on each channel |
 
-The [audio comparison page](../sample/index.html) pairs **Unfiltered** and **Filtered** under **C2 Mono** and **C2 Stereo**, alongside **Mega Drive (Model 1, v1.1 JP)** as reference.
+The [audio comparison page](../sample/index.html) pairs **Unfiltered** and **Filtered** under **C2 Mono** and **C2 Stereo**, alongside Genesis Plus GX's Mega Drive Model 1 audio implementation as reference.
 
 ## Patch Summary
 `bizhawk-libmame-segac2-stereo.patch` modifies only `src/mame/sega/segac2.cpp`. It adds the above four modes under **MAME / Sync Settings / `Audio Output`**:
 
 - **`Mono (Unfiltered / Stock MAME)`** *(default)*
   - `FILTER_RC` bypassed (`C = 0`), matching upstream MAME's unfiltered output
-  - `YM3438` `MOL` routed to both speakers (`0.50`); `MOR` muted (`0.0`)
-- **`Mono (Filtered / C2 3.39/15.92 kHz)`** *(mode `3`, mimics stock real C2 `IC9`)*
+  - `YM3438` `MOL` routed to both speakers; `MOR` muted
+- **`Mono (Filtered / C2 3.39/15.92 kHz)`** *(mimics stock real C2 `IC9`)*
   - Same mono `MOL`-only routing as stock C2 hardware, passed through the two-stage `IC9` RC filter (`3.39 kHz` FM + `15.92 kHz` output)
 - **`Stereo (Unfiltered)`**
   - Automatically applies the 8-byte stereo driver patch and `0x1f8`/`0x1fa` `MEMORY TEST` checksum delta to `puyopuy2` in memory
@@ -34,7 +34,7 @@ The [audio comparison page](../sample/index.html) pairs **Unfiltered** and **Fil
 The filtered audio settings are modeled on the two-stage System C2 `IC9` filter documented by **Ace & Villahed94** ([`mega_amp_ym3438_system_c2_schematic.png`](../docs/c2-hardware/mega_amp_ym3438_system_c2_schematic.png)). Note that `3.39 / 15.92 kHz` are nominal analog references: at 44.1 kHz, MAME's discrete `flt_rc.cpp` reaches `-3 dB` near `3.45 kHz` on Stage 1 and `-1.81 dB` at Nyquist (`22.05 kHz`) on Stage 2. The runtime ROM patch is scoped strictly to `puyopuy2`, leaving other System C/C2 games untouched.
 
 ## Build & Verify (Windows + Docker Desktop)
-BizHawk's MAME core (`libmamearcade.wbx.zst`) is a Waterbox binary built against Linux/musl, so it must be compiled on Linux even when running on Windows BizHawk. `build_bizhawk_wbx.ps1` handles this automatically inside an `ubuntu:24.04` Docker container:
+BizHawk's MAME core (`libmamearcade.wbx.zst`) is a Waterbox binary built against Linux/musl, so it must be compiled on Linux even when running on Windows BizHawk. `build_bizhawk_wbx.ps1` handles this automatically inside a Docker container:
 
 ```powershell
 # 1. Build libmamearcade.wbx.zst (segac2-only; pass -Full for all arcade drivers)
